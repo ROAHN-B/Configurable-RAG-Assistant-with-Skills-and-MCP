@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+pydantic-settings
+psycopg[binary,pool]
+pgvector
+docling
+sentence-transformers
+google-genai
+httpx
+python-dotenv
+pytest
