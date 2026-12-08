@@ -1,0 +1,29 @@
+CREATE EXTENSION IF NOT EXISTS vector;
+
+-- One row per ingested file; content_hash drives skip-unchanged and update logic.
+CREATE TABLE IF NOT EXISTS documents (
+    id           BIGSERIAL PRIMARY KEY,
+    collection   TEXT        NOT NULL,
+    source       TEXT        NOT NULL,
+    content_hash TEXT        NOT NULL,
+    ingested_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    UNIQUE (collection, source)
+);
+
+-- vector(1024) must match EMBEDDING_DIM (bge-m3). Deleting a document removes its chunks.
+CREATE TABLE IF NOT EXISTS chunks (
+    id          BIGSERIAL PRIMARY KEY,
+    document_id BIGINT      NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
+    collection  TEXT        NOT NULL,  -- copied from documents so filters need no join
+    source      TEXT        NOT NULL,
+    page        INTEGER,
+    heading     TEXT,
+    chunk_index INTEGER     NOT NULL,
+    content     TEXT        NOT NULL,
+    embedding   vector(1024) NOT NULL,
+    ingested_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS chunks_collection_idx ON chunks (collection);
+CREATE INDEX IF NOT EXISTS chunks_document_idx   ON chunks (document_id);
+CREATE INDEX IF NOT EXISTS chunks_embedding_idx  ON chunks USING hnsw (embedding vector_cosine_ops);
