@@ -1,0 +1,56 @@
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Storage
+    database_url: str = "postgresql://rag:rag@localhost:5432/rag" # GET AN ACTUAL LINK FROM POSTGRESSQL
+
+    # Embeddings (bge-m3 produces 1024-dim vectors; the DB column size must match)
+    embedding_model: str = "BAAI/bge-m3"
+    embedding_dim: int = 1024
+
+    # LLM provider, swappable through config
+    llm_provider: Literal["gemini", "ollama"] = "gemini"
+    gemini_api_key: SecretStr | None = None
+    gemini_model: str = "gemini-2.5-flash"
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1"
+
+    # Retrieval
+    top_k: int = 5
+    candidate_k: int = 30
+    # None disables the retrieval gate until a threshold has been tuned on the eval set.
+    refusal_threshold: float | None = None
+
+    # Chunking (semantic; see design doc section 4)
+    chunk_min_tokens: int = 150
+    chunk_max_tokens: int = 700
+    breakpoint_percentile: int = 90
+
+    # Paths and auth
+    skills_dir: Path = Path("skills")
+    mcp_http_token: SecretStr | None = None
+
+    @model_validator(mode="after")
+    def _check_consistency(self) -> "Settings":
+        if self.top_k > self.candidate_k:
+            raise ValueError("TOP_K must not exceed CANDIDATE_K")
+        if self.chunk_min_tokens >= self.chunk_max_tokens:
+            raise ValueError("CHUNK_MIN_TOKENS must be smaller than CHUNK_MAX_TOKENS")
+        if not 50 <= self.breakpoint_percentile <= 99:
+            raise ValueError("BREAKPOINT_PERCENTILE must be between 50 and 99")
+        return self
+
+
+@lru_cache
+def get_settings() -> Settings:
+    #Cached so the .env file is parsed once per process.
+    print("Settings are configured")
+    return Settings()
