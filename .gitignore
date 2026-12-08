@@ -1,0 +1,7 @@
+.env
+__pycache__/
+.venv/
+.pyc
+data/
+.pytest_cache/
+parsed.json
