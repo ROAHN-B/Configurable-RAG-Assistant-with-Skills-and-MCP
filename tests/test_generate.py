@@ -16,8 +16,8 @@ def test_labels_with_and_without_page():
 
 def test_context_lists_labels_headings_and_text():
     ctx = generate.build_context([hit(), hit(source="b.md", page=None, content="Other.")])
-    assert "Source 1 [a.pdf, p. 3] | section: Leave\nEmployees get 20 days." in ctx
-    assert "Source 2 [b.md]" in ctx
+    assert "[a.pdf, p. 3] | section: Leave\nEmployees get 20 days." in ctx
+    assert "[b.md] | section" in ctx
 
 
 def test_unverified_citations_are_detected():
@@ -27,7 +27,12 @@ def test_unverified_citations_are_detected():
     assert generate.find_unverified_citations(ok, hits) == []
     assert generate.find_unverified_citations(bad, hits) == ["hr.pdf, p. 9"]
 
-
+def test_multi_page_citation_is_expanded_per_page():
+    hits = [hit(page=1), hit(page=2)]
+    assert generate.find_unverified_citations("x [a.pdf, p. 1, p. 2]", hits) == []
+    # Expanding must not hide a page that was never retrieved.
+    assert generate.find_unverified_citations("x [a.pdf, p. 1, p. 9]", hits) == ["a.pdf, p. 9"]
+    
 def _settings(monkeypatch, threshold):
     monkeypatch.setattr(
         generate, "get_settings", lambda: Settings(_env_file=None, refusal_threshold=threshold)

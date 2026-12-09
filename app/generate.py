@@ -12,7 +12,8 @@ SYSTEM_PROMPT = f"""You answer questions using ONLY the numbered sources provide
 Rules:
 1. Use only facts stated in the sources. Never add outside knowledge, even if you know the answer.
 2. After every claim, cite the source label in square brackets, exactly as written in the
-   source header, for example [handbook.pdf, p. 3]. Use one label per pair of brackets.
+   source header, for example [handbook.pdf, p. 3]. Use one label per pair of brackets; if a
+   claim rests on several sources, write one bracket for each, like [a.pdf, p. 1] [a.pdf, p. 2].
 3. If the sources do not contain the answer, reply with exactly: {NOT_FOUND}
 4. If the sources only partly answer the question, answer the supported part, cite it, and
    say which part is not covered.
@@ -33,16 +34,33 @@ def source_label(hit: Hit) -> str:
 
 def build_context(hits: list[Hit]) -> str:
     blocks = []
-    for i, h in enumerate(hits, 1):
+    for h in hits:
         heading = f" | section: {h.heading}" if h.heading else ""
-        blocks.append(f"Source {i} [{source_label(h)}]{heading}\n{h.content}")
+        blocks.append(f"[{source_label(h)}]{heading}\n{h.content}")
     return "\n\n".join(blocks)
 
 
+_MULTI_PAGE = re.compile(r"^(?P<file>.+?),\s*(?P<pages>p\.\s*\d+(?:\s*,\s*p\.\s*\d+)*)$")
+
+def _expand_citation(citation: str) -> list[str]:
+    """Models sometimes write [file, p. 1, p. 2]; treat it as two citations, one per page."""
+    match = _MULTI_PAGE.match(citation)
+    if not match:
+        return [citation]
+    return [f"{match['file']}, p. {n}" for n in re.findall(r"\d+", match["pages"])]
+
 def find_unverified_citations(text: str, hits: list[Hit]) -> list[str]:
-    """Return bracketed labels in the answer that match no retrieved chunk (possible invention)."""
+    """Return cited labels that match no retrieved chunk (possible invention).
+
+    This checks that a cited source was actually retrieved, not that it supports the claim.
+    """
     allowed = {source_label(h) for h in hits}
-    cited = [c.strip() for group in re.findall(r"\[([^\[\]]+)\]", text) for c in group.split(";")]
+    cited = [
+        label
+        for group in re.findall(r"\[([^\[\]]+)\]", text)
+        for part in group.split(";")
+        for label in _expand_citation(part.strip())
+    ]
     return sorted({c for c in cited if c not in allowed})
 
 
