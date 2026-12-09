@@ -1,6 +1,6 @@
 from contextlib import contextmanager
 from functools import lru_cache
-from typing import Iterator
+from typing import Generator
 
 import psycopg
 from pgvector.psycopg import register_vector
@@ -35,7 +35,7 @@ def get_pool() -> ConnectionPool:
 
 
 @contextmanager
-def get_connection() -> Iterator[psycopg.Connection]:
+def get_connection() -> Generator[psycopg.Connection,None,None]:
     """Borrow a connection. Commits on success, rolls back if the block raises."""
     with get_pool().connection() as conn:
         yield conn
