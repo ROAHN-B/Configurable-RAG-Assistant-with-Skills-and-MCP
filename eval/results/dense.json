@@ -1,0 +1,600 @@
+{
+  "summary": {
+    "n_answerable": 26,
+    "n_unanswerable": 5,
+    "mrr": 0.3891025641025641,
+    "p50_latency_ms": 114.20909999287687,
+    "p95_latency_ms": 124.47319999046158,
+    "recall@1": 0.23076923076923078,
+    "recall@3": 0.46153846153846156,
+    "recall@5": 0.6153846153846154,
+    "by_type": {
+      "conceptual": {
+        "recall@5": 0.5
+      },
+      "factual": {
+        "recall@5": 0.7333333333333333
+      },
+      "multi": {
+        "recall@5": 0.25
+      },
+      "numeric": {
+        "recall@5": 1
+      }
+    },
+    "score_ranges": {
+      "answerable_min": 0.4239057736565287,
+      "answerable_median": 0.6172814413431584,
+      "unanswerable_max": 0.6058491703361778,
+      "unanswerable_median": 0.44998968541806683
+    },
+    "suggested_threshold": 0.4,
+    "gate_accuracy_at_threshold": 0.9032258064516129
+  },
+  "rows": [
+    {
+      "id": "q01",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.638242661952977,
+      "latency_ms": 12062.476499995682,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.1 (0.638)",
+        "Tutorial-03-Answers.pdf p.4 (0.614)",
+        "Tutorial-03-Answers.pdf p.4 (0.524)",
+        "Tutorial-04-Answers.pdf p.11 (0.517)",
+        "Tutorial-03-Answers.pdf p.2 (0.515)"
+      ],
+      "rank": 5,
+      "rr": 0.2,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": true
+    },
+    {
+      "id": "q02",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.5504919290542603,
+      "latency_ms": 124.00250000064261,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.3 (0.550)",
+        "Tutorial-03-Answers.pdf p.1 (0.535)",
+        "Tutorial-03-Answers.pdf p.2 (0.489)",
+        "Tutorial-04-Answers.pdf p.4 (0.456)",
+        "Tutorial-6_Answers.pdf p.5 (0.450)"
+      ],
+      "rank": 3,
+      "rr": 0.3333333333333333,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q03",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.7056811206720923,
+      "latency_ms": 124.40240000432823,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.4 (0.706)",
+        "Tutorial-03-Answers.pdf p.4 (0.628)",
+        "Tutorial-04-Answers.pdf p.6 (0.616)",
+        "Tutorial-04-Answers.pdf p.4 (0.588)",
+        "Tutorial-04-Answers.pdf p.7 (0.581)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q04",
+      "type": "numeric",
+      "answerable": true,
+      "top_score": 0.6136434173029522,
+      "latency_ms": 124.81040001148358,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.7 (0.614)",
+        "Tutorial-04-Answers.pdf p.10 (0.585)",
+        "Tutorial-03-Answers.pdf p.6 (0.576)",
+        "Tutorial-04-Answers.pdf p.8 (0.565)",
+        "Tutorial-03-Answers.pdf p.5 (0.461)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q05",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6420567249025878,
+      "latency_ms": 124.3121000006795,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.7 (0.642)",
+        "Tutorial-03-Answers.pdf p.5 (0.626)",
+        "Tutorial-03-Answers.pdf p.6 (0.610)",
+        "Tutorial-03-Answers.pdf p.4 (0.595)",
+        "Tutorial-04-Answers.pdf p.6 (0.595)"
+      ],
+      "rank": 3,
+      "rr": 0.3333333333333333,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q06",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.6175367464103265,
+      "latency_ms": 113.73519999324344,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.3 (0.618)",
+        "Tutorial-04-Answers.pdf p.4 (0.583)",
+        "Tutorial-03-Answers.pdf p.4 (0.505)",
+        "Tutorial-04-Answers.pdf p.2 (0.499)",
+        "Tutorial-03-Answers.pdf p.1 (0.492)"
+      ],
+      "rank": 2,
+      "rr": 0.5,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q07",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6481092781955445,
+      "latency_ms": 114.61920000147074,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.6 (0.648)",
+        "Tutorial-03-Answers.pdf p.4 (0.631)",
+        "Tutorial-04-Answers.pdf p.4 (0.591)",
+        "Tutorial-04-Answers.pdf p.7 (0.587)",
+        "Tutorial-04-Answers.pdf p.8 (0.580)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q08",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6278676612456058,
+      "latency_ms": 114.26010000286624,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.6 (0.628)",
+        "Tutorial-04-Answers.pdf p.2 (0.578)",
+        "Tutorial-04-Answers.pdf p.4 (0.551)",
+        "Tutorial-03-Answers.pdf p.4 (0.537)",
+        "Tutorial-04-Answers.pdf p.8 (0.536)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q09",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6615458332570903,
+      "latency_ms": 113.40740000014193,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.7 (0.662)",
+        "Tutorial-03-Answers.pdf p.6 (0.646)",
+        "Tutorial-04-Answers.pdf p.10 (0.645)",
+        "Tutorial-04-Answers.pdf p.8 (0.594)",
+        "Tutorial-03-Answers.pdf p.4 (0.505)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q10",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.5090261697769165,
+      "latency_ms": 114.3045000062557,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.2 (0.509)",
+        "Tutorial-5_Answers.pdf p.4 (0.493)",
+        "Tutorial-6_Answers.pdf p.3 (0.488)",
+        "Tutorial-5_Answers.pdf p.1 (0.474)",
+        "Tutorial-5_Answers.pdf p.2 (0.459)"
+      ],
+      "rank": 2,
+      "rr": 0.5,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q11",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.5740281001312684,
+      "latency_ms": 114.24629999964964,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.4 (0.574)",
+        "Tutorial-6_Answers.pdf p.2 (0.550)",
+        "Tutorial-6_Answers.pdf p.3 (0.494)",
+        "Tutorial-6_Answers.pdf p.1 (0.493)",
+        "Tutorial-6_Answers.pdf p.5 (0.471)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q12",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.6248170137405396,
+      "latency_ms": 114.11209999641869,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.4 (0.625)",
+        "Tutorial-6_Answers.pdf p.3 (0.529)",
+        "Tutorial-6_Answers.pdf p.5 (0.522)",
+        "Tutorial-5_Answers.pdf p.6 (0.507)",
+        "Tutorial-03-Answers.pdf p.7 (0.486)"
+      ],
+      "rank": 4,
+      "rr": 0.25,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": true
+    },
+    {
+      "id": "q13",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.5883522524413761,
+      "latency_ms": 114.08559999836143,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.6 (0.588)",
+        "Tutorial-5_Answers.pdf p.4 (0.510)",
+        "Tutorial-5_Answers.pdf p.8 (0.508)",
+        "Tutorial-04-Answers.pdf p.3 (0.484)",
+        "Tutorial-5_Answers.pdf p.2 (0.470)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q14",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.4239057736565287,
+      "latency_ms": 113.80669999925885,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.3 (0.424)",
+        "Tutorial-5_Answers.pdf p.1 (0.409)",
+        "Tutorial-5_Answers.pdf p.6 (0.407)",
+        "Tutorial-6_Answers.pdf p.11 (0.390)",
+        "Tutorial-6_Answers.pdf p.8 (0.378)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q15",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.5842295188630201,
+      "latency_ms": 114.1224000020884,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.2 (0.584)",
+        "Tutorial-5_Answers.pdf p.1 (0.517)",
+        "Tutorial-6_Answers.pdf p.5 (0.446)",
+        "Tutorial-6_Answers.pdf p.1 (0.431)",
+        "Tutorial-5_Answers.pdf p.8 (0.428)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q16",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6714561777439023,
+      "latency_ms": 114.5665999938501,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.1 (0.671)",
+        "Tutorial-5_Answers.pdf p.2 (0.549)",
+        "Tutorial-03-Answers.pdf p.2 (0.513)",
+        "Tutorial-04-Answers.pdf p.3 (0.508)",
+        "Tutorial-03-Answers.pdf p.4 (0.502)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q17",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.6170261362759905,
+      "latency_ms": 113.77229999925476,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.1 (0.617)",
+        "Tutorial-6_Answers.pdf p.2 (0.592)",
+        "Tutorial-6_Answers.pdf p.5 (0.548)",
+        "Tutorial-5_Answers.pdf p.4 (0.505)",
+        "Tutorial-5_Answers.pdf p.2 (0.483)"
+      ],
+      "rank": 2,
+      "rr": 0.5,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q18",
+      "type": "conceptual",
+      "answerable": true,
+      "top_score": 0.5990489364237238,
+      "latency_ms": 114.16339999414049,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.3 (0.599)",
+        "Tutorial-5_Answers.pdf p.4 (0.491)",
+        "Tutorial-6_Answers.pdf p.1 (0.489)",
+        "Tutorial-5_Answers.pdf p.2 (0.477)",
+        "Tutorial-6_Answers.pdf p.8 (0.457)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q19",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.49971646070480347,
+      "latency_ms": 114.20909999287687,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.5 (0.500)",
+        "Tutorial-6_Answers.pdf p.8 (0.368)",
+        "Tutorial-6_Answers.pdf p.5 (0.354)",
+        "Tutorial-6_Answers.pdf p.6 (0.352)",
+        "Tutorial-6_Answers.pdf p.1 (0.352)"
+      ],
+      "rank": 4,
+      "rr": 0.25,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": true
+    },
+    {
+      "id": "q20",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6058322300018864,
+      "latency_ms": 113.8218000123743,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.7 (0.606)",
+        "Tutorial-6_Answers.pdf p.3 (0.522)",
+        "Tutorial-6_Answers.pdf p.5 (0.491)",
+        "Tutorial-04-Answers.pdf p.12 (0.470)",
+        "Tutorial-6_Answers.pdf p.8 (0.465)"
+      ],
+      "rank": 1,
+      "rr": 1.0,
+      "hit@1": true,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q21",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.6257596388911997,
+      "latency_ms": 103.85630000382662,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.8 (0.626)",
+        "Tutorial-6_Answers.pdf p.10 (0.618)",
+        "Tutorial-6_Answers.pdf p.7 (0.586)",
+        "Tutorial-03-Answers.pdf p.8 (0.544)",
+        "Tutorial-5_Answers.pdf p.1 (0.543)"
+      ],
+      "rank": 2,
+      "rr": 0.5,
+      "hit@1": false,
+      "hit@3": true,
+      "hit@5": true
+    },
+    {
+      "id": "q22",
+      "type": "factual",
+      "answerable": true,
+      "top_score": 0.4525030255317688,
+      "latency_ms": 114.46579999756068,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.8 (0.453)",
+        "Tutorial-6_Answers.pdf p.7 (0.421)",
+        "Tutorial-03-Answers.pdf p.1 (0.408)",
+        "Tutorial-6_Answers.pdf p.11 (0.402)",
+        "Tutorial-6_Answers.pdf p.5 (0.397)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q23",
+      "type": "multi",
+      "answerable": true,
+      "top_score": 0.6739553407457279,
+      "latency_ms": 113.85339999105781,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.5 (0.674)",
+        "Tutorial-5_Answers.pdf p.2 (0.631)",
+        "Tutorial-5_Answers.pdf p.1 (0.598)",
+        "Tutorial-6_Answers.pdf p.1 (0.587)",
+        "Tutorial-5_Answers.pdf p.8 (0.504)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q24",
+      "type": "multi",
+      "answerable": true,
+      "top_score": 0.5213850736618042,
+      "latency_ms": 114.24419999821112,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.2 (0.521)",
+        "Tutorial-6_Answers.pdf p.3 (0.516)",
+        "Tutorial-5_Answers.pdf p.2 (0.507)",
+        "Tutorial-6_Answers.pdf p.1 (0.489)",
+        "Tutorial-5_Answers.pdf p.4 (0.477)"
+      ],
+      "rank": 2,
+      "rr": 0.5,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": true
+    },
+    {
+      "id": "q25",
+      "type": "multi",
+      "answerable": true,
+      "top_score": 0.6756110787391663,
+      "latency_ms": 114.20559999532998,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.4 (0.676)",
+        "Tutorial-04-Answers.pdf p.11 (0.661)",
+        "Tutorial-03-Answers.pdf p.4 (0.620)",
+        "Tutorial-03-Answers.pdf p.8 (0.599)",
+        "Tutorial-04-Answers.pdf p.6 (0.586)"
+      ],
+      "rank": null,
+      "rr": 0.0,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q26",
+      "type": "multi",
+      "answerable": true,
+      "top_score": 0.6338262180193543,
+      "latency_ms": 113.69579999882262,
+      "retrieved": [
+        "Tutorial-5_Answers.pdf p.6 (0.634)",
+        "Tutorial-6_Answers.pdf p.3 (0.580)",
+        "Tutorial-6_Answers.pdf p.2 (0.556)",
+        "Tutorial-6_Answers.pdf p.5 (0.556)",
+        "Tutorial-6_Answers.pdf p.1 (0.530)"
+      ],
+      "rank": 4,
+      "rr": 0.25,
+      "hit@1": false,
+      "hit@3": false,
+      "hit@5": false
+    },
+    {
+      "id": "q27",
+      "type": "unanswerable",
+      "answerable": false,
+      "top_score": 0.376123797181958,
+      "latency_ms": 114.27039999398403,
+      "retrieved": [
+        "Tutorial-04-Answers.pdf p.3 (0.376)",
+        "Tutorial-6_Answers.pdf p.8 (0.366)",
+        "Tutorial-04-Answers.pdf p.10 (0.365)",
+        "Tutorial-6_Answers.pdf p.11 (0.362)",
+        "Tutorial-03-Answers.pdf p.7 (0.359)"
+      ]
+    },
+    {
+      "id": "q28",
+      "type": "unanswerable",
+      "answerable": false,
+      "top_score": 0.3234609365463257,
+      "latency_ms": 114.23600000853185,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.10 (0.323)",
+        "Tutorial-03-Answers.pdf p.8 (0.300)",
+        "Tutorial-5_Answers.pdf p.2 (0.294)",
+        "Tutorial-6_Answers.pdf p.5 (0.289)",
+        "Tutorial-5_Answers.pdf p.4 (0.288)"
+      ]
+    },
+    {
+      "id": "q29",
+      "type": "unanswerable",
+      "answerable": false,
+      "top_score": 0.6058491703361778,
+      "latency_ms": 124.47319999046158,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.7 (0.606)",
+        "Tutorial-04-Answers.pdf p.10 (0.562)",
+        "Tutorial-04-Answers.pdf p.8 (0.556)",
+        "Tutorial-03-Answers.pdf p.4 (0.531)",
+        "Tutorial-04-Answers.pdf p.6 (0.531)"
+      ]
+    },
+    {
+      "id": "q30",
+      "type": "unanswerable",
+      "answerable": false,
+      "top_score": 0.4830214689361182,
+      "latency_ms": 113.91280000680126,
+      "retrieved": [
+        "Tutorial-03-Answers.pdf p.7 (0.483)",
+        "Tutorial-04-Answers.pdf p.11 (0.479)",
+        "Tutorial-04-Answers.pdf p.10 (0.475)",
+        "Tutorial-04-Answers.pdf p.8 (0.472)",
+        "Tutorial-03-Answers.pdf p.6 (0.448)"
+      ]
+    },
+    {
+      "id": "q31",
+      "type": "unanswerable",
+      "answerable": false,
+      "top_score": 0.44998968541806683,
+      "latency_ms": 114.0434999979334,
+      "retrieved": [
+        "Tutorial-6_Answers.pdf p.11 (0.450)",
+        "Tutorial-5_Answers.pdf p.8 (0.435)",
+        "Tutorial-6_Answers.pdf p.3 (0.433)",
+        "Tutorial-5_Answers.pdf p.1 (0.413)",
+        "Tutorial-6_Answers.pdf p.1 (0.404)"
+      ]
+    }
+  ]
+}
