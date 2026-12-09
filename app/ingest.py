@@ -1,0 +1,136 @@
+import argparse
+import hashlib
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+from pgvector import Vector
+
+from app.chunking import Chunk, chunk_fixed
+from app.db import close_pool, get_connection
+from app.embeddings import embed_texts
+from app.parsing import SUPPORTED_SUFFIXES, Block, parse_document
+
+Chunker = Callable[[list[Block]], list[Chunk]]
+
+
+@dataclass(frozen=True)
+class IngestResult:
+    source: str
+    status: str  # "added", "updated" or "skipped"
+    chunks: int = 0
+
+
+def file_hash(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for part in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(part)
+    return digest.hexdigest()
+
+
+def ingest_file(
+    path: str | Path, collection: str = "default", chunker: Chunker = chunk_fixed
+) -> IngestResult:
+    """Add or refresh one file. A document is identified by (collection, file name)."""
+    path = Path(path)
+    if path.suffix.lower() not in SUPPORTED_SUFFIXES:
+        raise ValueError(
+            f"Unsupported file type '{path.suffix}' for {path.name}. "
+            f"Supported: {', '.join(sorted(SUPPORTED_SUFFIXES))}"
+        )
+    source, digest = path.name, file_hash(path)
+
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT id, content_hash FROM documents WHERE collection = %s AND source = %s",
+            (collection, source),
+        ).fetchone()
+    if existing and existing[1] == digest:
+        return IngestResult(source, "skipped")
+
+    # Parsing and embedding are slow, so they run before we open the write transaction.
+    chunks = chunker(parse_document(path))
+    if not chunks:
+        raise ValueError(f"No extractable text found in {source}")
+    vectors = embed_texts([c.text for c in chunks])
+
+    with get_connection() as conn:  # one transaction: a failure leaves the old version intact
+        if existing:
+            doc_id = existing[0]
+            conn.execute(
+                "UPDATE documents SET content_hash = %s, ingested_at = now() WHERE id = %s",
+                (digest, doc_id),
+            )
+            conn.execute("DELETE FROM chunks WHERE document_id = %s", (doc_id,))
+        else:
+            doc_id = conn.execute(
+                "INSERT INTO documents (collection, source, content_hash) "
+                "VALUES (%s, %s, %s) RETURNING id",
+                (collection, source, digest),
+            ).fetchone()[0]
+        with conn.cursor() as cur:
+            cur.executemany(
+                "INSERT INTO chunks "
+                "(document_id, collection, source, page, heading, chunk_index, content, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                [
+                    (doc_id, collection, source, c.page, c.heading, c.index, c.text, Vector(v))
+                    for c, v in zip(chunks, vectors)
+                ],
+            )
+    return IngestResult(source, "updated" if existing else "added", len(chunks))
+
+
+def delete_document(source: str, collection: str = "default") -> bool:
+    """Remove a document and (through ON DELETE CASCADE) all of its chunks."""
+    with get_connection() as conn:
+        cur = conn.execute(
+            "DELETE FROM documents WHERE collection = %s AND source = %s", (collection, source)
+        )
+        return cur.rowcount > 0
+
+
+def collect_files(path: str | Path) -> list[Path]:
+    path = Path(path)
+    if path.is_file():
+        return [path]
+    if path.is_dir():
+        return sorted(
+            p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in SUPPORTED_SUFFIXES
+        )
+    raise FileNotFoundError(path)
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Ingest documents into a collection.")
+    parser.add_argument("path", nargs="?", help="a file, or a folder to scan recursively")
+    parser.add_argument("--collection", default="default")
+    parser.add_argument("--delete", metavar="FILE_NAME", help="remove a document by file name")
+    args = parser.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+
+    try:
+        if args.delete:
+            removed = delete_document(args.delete, args.collection)
+            print("deleted" if removed else "not found", args.delete)
+            return 0 if removed else 1
+        if not args.path:
+            parser.error("give a PATH to ingest, or --delete FILE_NAME")
+
+        failed = 0
+        for file in collect_files(args.path):
+            try:
+                r = ingest_file(file, args.collection)
+                print(f"{r.status:<8} {r.source}" + (f" ({r.chunks} chunks)" if r.chunks else ""))
+            except Exception as exc:  # keep going so one bad file does not stop the batch
+                failed += 1
+                print(f"failed   {file.name}: {exc}")
+        return 1 if failed else 0
+    finally:
+        close_pool()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
