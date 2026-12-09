@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, model_validator
+from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +37,11 @@ class Settings(BaseSettings):
     # Paths and auth
     skills_dir: Path = Path("skills")
     mcp_http_token: SecretStr | None = None
+
+    @field_validator("refusal_threshold", mode="before")
+    @classmethod
+    def _blank_threshold_is_unset(cls, value):
+        return None if isinstance(value, str) and not value.strip() else value
 
     @model_validator(mode="after")
     def _check_consistency(self) -> "Settings":
