@@ -1,8 +1,3 @@
-"""Split parsed blocks into chunks for embedding.
-
-Two strategies live here: `chunk_fixed` (the naive baseline) and `chunk_semantic` (the
-project default). Both are compared in the ablation.
-"""
 import re
 from dataclasses import dataclass
 from typing import Callable
@@ -23,6 +18,7 @@ class Chunk:
     page: int | None
     heading: str | None
     index: int  # position within the document, 0-based
+    page_end: int | None = None  # last page the chunk touches; equals page for one-page chunks
 
 
 def estimate_tokens(text: str) -> int:
@@ -53,7 +49,13 @@ def chunk_fixed(
         window = words[start : start + size_words]
         origin = blocks[window[0][1]]
         chunks.append(
-            Chunk(" ".join(w for w, _ in window), origin.page, origin.heading, len(chunks))
+            Chunk(
+                " ".join(w for w, _ in window),
+                origin.page,
+                origin.heading,
+                len(chunks),
+                blocks[window[-1][1]].page,
+            )
         )
         if start + size_words >= len(words):
             break  # the window reached the end; another step would only repeat the tail
@@ -98,7 +100,7 @@ def _split_table(block: Block, max_tokens: int) -> list[Chunk]:
     """A table is one chunk. A table over the limit splits between rows, repeating the header row."""
     lines = block.text.splitlines()
     if estimate_tokens(block.text) <= max_tokens or len(lines) < 3:
-        return [Chunk(block.text, block.page, block.heading, 0)]
+        return [Chunk(block.text, block.page, block.heading, 0, block.page)]
     header, rows = lines[:2], lines[2:]
     parts: list[list[str]] = [[]]
     for row in rows:
@@ -106,7 +108,7 @@ def _split_table(block: Block, max_tokens: int) -> list[Chunk]:
         if parts[-1] and estimate_tokens(candidate) > max_tokens:
             parts.append([])
         parts[-1].append(row)
-    return [Chunk("\n".join(header + part), block.page, block.heading, 0) for part in parts]
+    return [Chunk("\n".join(header + part), block.page, block.heading, 0, block.page) for part in parts]
 
 
 def chunk_semantic(
@@ -176,7 +178,9 @@ def chunk_semantic(
     chunks: list[Chunk] = []
 
     def emit(units: list[_Unit]) -> None:
-        chunks.append(Chunk(" ".join(u.text for u in units), units[0].page, units[0].heading, 0))
+        chunks.append(
+            Chunk(" ".join(u.text for u in units), units[0].page, units[0].heading, 0, units[-1].page)
+        )
 
     def carry(units: list[_Unit]) -> list[_Unit]:
         """The overlap sentence, unless it is so long that it would crowd out new text."""
@@ -209,4 +213,4 @@ def chunk_semantic(
         if new_units:
             emit(current)
 
-    return [Chunk(c.text, c.page, c.heading, n) for n, c in enumerate(chunks)]
+    return [Chunk(c.text, c.page, c.heading, n, c.page_end) for n, c in enumerate(chunks)]

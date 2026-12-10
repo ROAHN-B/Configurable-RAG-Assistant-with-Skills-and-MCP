@@ -3,16 +3,16 @@ from dataclasses import dataclass, field
 
 from app.config import get_settings
 from app.llm import Message, complete
-from app.retrieval import Hit, search_dense
+from app.retrieval import Hit, search
 
 NOT_FOUND = "Not found in the documents."
 
-SYSTEM_PROMPT = f"""You answer questions using ONLY the numbered sources provided in the user's message.
+SYSTEM_PROMPT = f"""You answer questions using ONLY the sources provided in the user's message.
 
 Rules:
 1. Use only facts stated in the sources. Never add outside knowledge, even if you know the answer.
 2. After every claim, cite the source label in square brackets, exactly as written in the
-   source header, for example [handbook.pdf, p. 3]. Use one label per pair of brackets; if a
+   source header, for example [handbook.pdf, p. 3]. Never cite by number such as "Source 2". Use one label per pair of brackets; if a
    claim rests on several sources, write one bracket for each, like [a.pdf, p. 1] [a.pdf, p. 2].
 3. If the sources do not contain the answer, reply with exactly: {NOT_FOUND}
 4. If the sources only partly answer the question, answer the supported part, cite it, and
@@ -29,7 +29,11 @@ class Answer:
 
 
 def source_label(hit: Hit) -> str:
-    return f"{hit.source}, p. {hit.page}" if hit.page is not None else hit.source
+    if hit.page is None:
+        return hit.source
+    if hit.page_end is not None and hit.page_end != hit.page:
+        return f"{hit.source}, p. {hit.page}-{hit.page_end}"
+    return f"{hit.source}, p. {hit.page}"
 
 
 def build_context(hits: list[Hit]) -> str:
@@ -42,12 +46,14 @@ def build_context(hits: list[Hit]) -> str:
 
 _MULTI_PAGE = re.compile(r"^(?P<file>.+?),\s*(?P<pages>p\.\s*\d+(?:\s*,\s*p\.\s*\d+)*)$")
 
+
 def _expand_citation(citation: str) -> list[str]:
     """Models sometimes write [file, p. 1, p. 2]; treat it as two citations, one per page."""
     match = _MULTI_PAGE.match(citation)
     if not match:
         return [citation]
     return [f"{match['file']}, p. {n}" for n in re.findall(r"\d+", match["pages"])]
+
 
 def find_unverified_citations(text: str, hits: list[Hit]) -> list[str]:
     """Return cited labels that match no retrieved chunk (possible invention).
@@ -69,7 +75,9 @@ def should_refuse(hits: list[Hit]) -> bool:
     if not hits:
         return True
     threshold = get_settings().refusal_threshold
-    return threshold is not None and hits[0].score < threshold
+    # Best relevance among the hits (cosine, or the reranker score in "rerank" mode). With hybrid
+    # search the first hit is not always the closest. The threshold must be tuned per mode.
+    return threshold is not None and max(h.relevance for h in hits) < threshold
 
 
 def answer_question(
@@ -78,7 +86,7 @@ def answer_question(
     collection: str | None = None,
     top_k: int | None = None,
 ) -> Answer:
-    hits = search_dense(question, collection=collection, top_k=top_k)
+    hits = search(question, collection=collection, top_k=top_k)
     if should_refuse(hits):
         return Answer(NOT_FOUND, refused=True, hits=hits)
 

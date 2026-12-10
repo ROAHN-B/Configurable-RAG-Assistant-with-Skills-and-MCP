@@ -27,12 +27,14 @@ def test_unverified_citations_are_detected():
     assert generate.find_unverified_citations(ok, hits) == []
     assert generate.find_unverified_citations(bad, hits) == ["hr.pdf, p. 9"]
 
+
 def test_multi_page_citation_is_expanded_per_page():
     hits = [hit(page=1), hit(page=2)]
     assert generate.find_unverified_citations("x [a.pdf, p. 1, p. 2]", hits) == []
     # Expanding must not hide a page that was never retrieved.
     assert generate.find_unverified_citations("x [a.pdf, p. 1, p. 9]", hits) == ["a.pdf, p. 9"]
-    
+
+
 def _settings(monkeypatch, threshold):
     monkeypatch.setattr(
         generate, "get_settings", lambda: Settings(_env_file=None, refusal_threshold=threshold)
@@ -41,7 +43,7 @@ def _settings(monkeypatch, threshold):
 
 def test_no_hits_refuses_without_calling_the_llm(monkeypatch):
     _settings(monkeypatch, None)
-    monkeypatch.setattr(generate, "search_dense", lambda *a, **k: [])
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [])
     monkeypatch.setattr(generate, "complete", lambda *a, **k: pytest.fail("LLM was called"))
     result = generate.answer_question("anything?")
     assert result.refused and result.text == generate.NOT_FOUND
@@ -49,14 +51,14 @@ def test_no_hits_refuses_without_calling_the_llm(monkeypatch):
 
 def test_weak_evidence_refuses_without_calling_the_llm(monkeypatch):
     _settings(monkeypatch, 0.5)
-    monkeypatch.setattr(generate, "search_dense", lambda *a, **k: [hit(score=0.3)])
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit(score=0.3)])
     monkeypatch.setattr(generate, "complete", lambda *a, **k: pytest.fail("LLM was called"))
     assert generate.answer_question("anything?").refused
 
 
 def test_answer_passes_sources_and_history_to_the_llm(monkeypatch):
     _settings(monkeypatch, 0.5)
-    monkeypatch.setattr(generate, "search_dense", lambda *a, **k: [hit()])
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit()])
     seen = {}
 
     def fake_complete(system, messages, **kw):
@@ -76,6 +78,29 @@ def test_answer_passes_sources_and_history_to_the_llm(monkeypatch):
 
 def test_model_refusal_is_recognised(monkeypatch):
     _settings(monkeypatch, None)
-    monkeypatch.setattr(generate, "search_dense", lambda *a, **k: [hit()])
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit()])
     monkeypatch.setattr(generate, "complete", lambda *a, **k: "Not found in the documents.")
     assert generate.answer_question("CEO salary?").refused
+
+
+def test_gate_uses_the_best_score_not_the_first_hit(monkeypatch):
+    _settings(monkeypatch, 0.5)
+    # After hybrid fusion the first hit can have a low cosine while a later one is close.
+    assert not generate.should_refuse([hit(score=0.3), hit(score=0.7)])
+    assert generate.should_refuse([hit(score=0.3), hit(score=0.4)])
+
+
+def test_label_shows_a_page_range_only_when_the_chunk_spans_pages():
+    from dataclasses import replace
+
+    assert generate.source_label(replace(hit(), page=10, page_end=11)).endswith("p. 10-11")
+    assert generate.source_label(replace(hit(), page=10, page_end=10)).endswith("p. 10")
+    assert generate.source_label(replace(hit(), page=10, page_end=None)).endswith("p. 10")
+
+
+def test_gate_uses_the_reranker_score_when_present(monkeypatch):
+    from dataclasses import replace
+
+    _settings(monkeypatch, 0.5)
+    assert generate.should_refuse([replace(hit(score=0.9), rerank_score=0.1)])  # cosine high, reranker low
+    assert not generate.should_refuse([replace(hit(score=0.2), rerank_score=0.8)])

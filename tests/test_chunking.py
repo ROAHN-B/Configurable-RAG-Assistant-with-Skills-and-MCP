@@ -144,3 +144,21 @@ def test_no_words_are_lost():
     chunks = chunk_semantic([block], embed=fake_embed, min_tokens=30, max_tokens=120, percentile=90)
     original = set(block.text.split())
     assert original <= {w for c in chunks for w in c.text.split()}
+
+
+def test_fixed_chunk_records_first_and_last_page():
+    blocks = [_block(60, 1, "A"), _block(60, 2, "A", start=60)]
+    chunk = chunk_fixed(blocks, size_tokens=130, overlap_tokens=26)[0]  # 100 words across both
+    assert (chunk.page, chunk.page_end) == (1, 2)
+
+
+def test_semantic_chunk_spanning_a_page_break_records_the_range():
+    blocks = [text_block(sentences("cat", 2), page=10, heading="A"), text_block(sentences("cat", 2), page=11, heading="A")]
+    chunks = chunk_semantic(blocks, embed=fake_embed, min_tokens=30, max_tokens=700, percentile=100)
+    assert len(chunks) == 1
+    assert (chunks[0].page, chunks[0].page_end) == (10, 11)
+
+
+def test_single_page_chunk_has_equal_start_and_end():
+    chunks = chunk_semantic([text_block(sentences("cat", 2), page=4)], embed=fake_embed, min_tokens=30, max_tokens=700, percentile=90)
+    assert (chunks[0].page, chunks[0].page_end) == (4, 4)

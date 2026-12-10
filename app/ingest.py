@@ -1,3 +1,4 @@
+
 import argparse
 import hashlib
 import sys
@@ -13,7 +14,7 @@ from app.embeddings import embed_texts
 from app.parsing import SUPPORTED_SUFFIXES, Block, parse_document
 
 Chunker = Callable[[list[Block]], list[Chunk]]
-CHUNKERS: dict[str,Chunker] = {"fixed":chunk_fixed,"semantic":chunk_semantic}
+CHUNKERS: dict[str, Chunker] = {"fixed": chunk_fixed, "semantic": chunk_semantic}
 
 
 @dataclass(frozen=True)
@@ -32,7 +33,10 @@ def file_hash(path: Path) -> str:
 
 
 def ingest_file(
-    path: str | Path, collection: str = "default", chunker: Chunker = chunk_fixed
+    path: str | Path,
+    collection: str = "default",
+    chunker: Chunker = chunk_fixed,
+    force: bool = False,
 ) -> IngestResult:
     """Add or refresh one file. A document is identified by (collection, file name)."""
     path = Path(path)
@@ -48,7 +52,7 @@ def ingest_file(
             "SELECT id, content_hash FROM documents WHERE collection = %s AND source = %s",
             (collection, source),
         ).fetchone()
-    if existing and existing[1] == digest:
+    if existing and existing[1] == digest and not force:
         return IngestResult(source, "skipped")
 
     # Parsing and embedding are slow, so they run before we open the write transaction.
@@ -74,10 +78,10 @@ def ingest_file(
         with conn.cursor() as cur:
             cur.executemany(
                 "INSERT INTO chunks "
-                "(document_id, collection, source, page, heading, chunk_index, content, embedding) "
-                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s)",
+                "(document_id, collection, source, page, page_end, heading, chunk_index, content, embedding) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 [
-                    (doc_id, collection, source, c.page, c.heading, c.index, c.text, Vector(v))
+                    (doc_id, collection, source, c.page, c.page_end, c.heading, c.index, c.text, Vector(v))
                     for c, v in zip(chunks, vectors)
                 ],
             )
@@ -109,8 +113,12 @@ def main() -> int:
     parser.add_argument("path", nargs="?", help="a file, or a folder to scan recursively")
     parser.add_argument("--collection", default="default")
     parser.add_argument(
-        "--chunker",choices=sorted(CHUNKERS),default="semantic",
-        help="chunking strategy (default:semantic).An unchanged file is skipped even if you switch chunker , so ingest into a new --collection to compare strategies."
+        "--chunker", choices=sorted(CHUNKERS), default="semantic",
+        help="chunking strategy (default: semantic). An unchanged file is skipped unless you "
+             "pass --force, or ingest into a new --collection to keep both versions.",
+    )
+    parser.add_argument(
+        "--force", action="store_true", help="re-ingest even if the file is unchanged"
     )
     parser.add_argument("--delete", metavar="FILE_NAME", help="remove a document by file name")
     args = parser.parse_args()
@@ -127,7 +135,7 @@ def main() -> int:
         failed = 0
         for file in collect_files(args.path):
             try:
-                r = ingest_file(file, args.collection,CHUNKERS[args.chunker])
+                r = ingest_file(file, args.collection, CHUNKERS[args.chunker], args.force)
                 print(f"{r.status:<8} {r.source}" + (f" ({r.chunks} chunks)" if r.chunks else ""))
             except Exception as exc:  # keep going so one bad file does not stop the batch
                 failed += 1

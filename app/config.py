@@ -29,6 +29,10 @@ class Settings(BaseSettings):
     # None disables the retrieval gate until a threshold has been tuned on the eval set.
     refusal_threshold: float | None = None
 
+    # Which search the assistant uses: dense, sparse (keyword) or hybrid (both, fused with RRF).
+    retrieval_mode: Literal["dense", "sparse", "hybrid","rerank"] = "hybrid"
+    reranker_model: str = "BAAI/bge-reranker-v2-m3"
+    
     # Chunking (semantic; see design doc section 4)
     chunk_min_tokens: int = 150
     chunk_max_tokens: int = 700
