@@ -112,3 +112,9 @@ def test_same_file_name_in_two_collections_is_independent(db, tmp_path):
         assert other.status == "added"
     finally:
         ingest.delete_document("policy.md", COLLECTION + "-b")
+
+
+def test_chunker_registry_names():
+    from app.ingest import CHUNKERS
+    from app.chunking import chunk_fixed, chunk_semantic
+    assert CHUNKERS == {"fixed":chunk_fixed, "semantic":chunk_semantic}
