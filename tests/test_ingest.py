@@ -117,4 +117,26 @@ def test_same_file_name_in_two_collections_is_independent(db, tmp_path):
 def test_chunker_registry_names():
     from app.ingest import CHUNKERS
     from app.chunking import chunk_fixed, chunk_semantic
-    assert CHUNKERS == {"fixed":chunk_fixed, "semantic":chunk_semantic}
+
+    assert CHUNKERS == {"fixed": chunk_fixed, "semantic": chunk_semantic}
+
+
+def test_force_reingests_an_unchanged_file(db, tmp_path):
+    f = _doc(tmp_path, "# Policy\n\nEmployees get 20 days of leave.\n")
+    ingest.ingest_file(f, COLLECTION)
+    assert ingest.ingest_file(f, COLLECTION).status == "skipped"
+    again = ingest.ingest_file(f, COLLECTION, force=True)
+    assert again.status == "updated" and _count("chunks") == 1
+
+
+def test_page_range_is_stored(db, monkeypatch, tmp_path):
+    from app.chunking import Chunk
+
+    monkeypatch.setattr(ingest, "parse_document", lambda p: [])
+    chunker = lambda blocks: [Chunk("spans two pages", 10, "H", 0, 11)]  # noqa: E731
+    ingest.ingest_file(_doc(tmp_path, "x"), COLLECTION, chunker)
+    with get_connection() as conn:
+        row = conn.execute(
+            "SELECT page, page_end FROM chunks WHERE collection = %s", (COLLECTION,)
+        ).fetchone()
+    assert row == (10, 11)

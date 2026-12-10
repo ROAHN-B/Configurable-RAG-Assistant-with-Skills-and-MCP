@@ -1,15 +1,25 @@
+"""Retrieval evaluation: recall@k, MRR and a refusal-threshold analysis. No LLM calls.
+
+Usage:
+    python -m eval.run --collection demo --mode hybrid
+    python -m eval.run --collection demo --failures --out eval/results/dense.json
+"""
 import argparse
 import json
+import re
 import statistics
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Callable
 
-from app.retrieval import Hit
+from app.chunking import estimate_tokens
+from app.retrieval import SEARCH_MODES, Hit
 
 DEFAULT_QUESTIONS = Path(__file__).parent / "questions.jsonl"
-KS = (1, 3, 5)
+KS = (1, 3, 5, 10, 30)
+DEFAULT_TOP_K = 5
 
 
 def load_questions(path: Path) -> list[dict]:
@@ -17,8 +27,33 @@ def load_questions(path: Path) -> list[dict]:
         return [json.loads(line) for line in f if line.strip()]
 
 
+def _pages(hit: Hit) -> str:
+    return f"{hit.page}-{hit.page_end}" if hit.page_end not in (None, hit.page) else f"{hit.page}"
+
+
+def normalize(text: str) -> str:
+    """Lower-case, fold quotes and compatibility characters, collapse whitespace."""
+    text = unicodedata.normalize("NFKC", text)
+    text = text.replace("\u2019", "'").replace("\u2018", "'").replace("\u201c", '"').replace("\u201d", '"')
+    return re.sub(r"\s+", " ", text).lower().strip()
+
+
 def hit_matches(hit: Hit, evidence: dict) -> bool:
-    return hit.source == evidence["source"] and hit.page in evidence["pages"]
+    """A hit is relevant when it comes from the right file and holds the evidence.
+
+    If the evidence lists phrases, the chunk must contain one of them. That judges the text
+    itself, so it is fair to small and large chunks alike. Without phrases, the chunk's page
+    range must touch an evidence page, which favours chunks that span many pages.
+    """
+    if hit.source != evidence["source"]:
+        return False
+    if evidence.get("phrases"):
+        content = normalize(hit.content)
+        return any(normalize(p) in content for p in evidence["phrases"])
+    if hit.page is None:
+        return False
+    last = hit.page_end if hit.page_end is not None else hit.page
+    return any(hit.page <= p <= last for p in evidence["pages"])
 
 
 def first_relevant_rank(hits: list[Hit], question: dict) -> int | None:
@@ -34,6 +69,17 @@ def is_covered(hits: list[Hit], question: dict, k: int) -> bool:
     top = hits[:k]
     found = [any(hit_matches(h, e) for h in top) for e in question["evidence"]]
     return all(found) if question["match"] == "all" else any(found)
+
+
+def find_missing_phrases(questions: list[dict], phrase_exists: Callable[[str], bool]) -> list[str]:
+    """Evidence phrases that occur in no chunk at all: usually a typo or a parser difference."""
+    return [
+        f"{q['id']}: {phrase!r}"
+        for q in questions
+        for e in q["evidence"]
+        for phrase in e.get("phrases", [])
+        if not phrase_exists(phrase)
+    ]
 
 
 def suggest_threshold(answerable_tops: list[float], unanswerable_tops: list[float]) -> tuple[float, float]:
@@ -66,9 +112,10 @@ def evaluate(
             "id": q["id"],
             "type": q["type"],
             "answerable": q["answerable"],
-            "top_score": hits[0].score if hits else 0.0,
+            "top_score": max((h.relevance for h in hits), default=0.0),
             "latency_ms": latency_ms,
-            "retrieved": [f"{h.source} p.{h.page} ({h.score:.3f})" for h in hits],
+            "context_tokens": sum(estimate_tokens(h.content) for h in hits[:5]),
+            "retrieved": [f"{h.source} p.{_pages(h)} ({h.score:.3f})" for h in hits],
         }
         if q["answerable"]:
             rank = first_relevant_rank(hits, q)
@@ -83,6 +130,7 @@ def evaluate(
         "n_answerable": len(answerable),
         "n_unanswerable": len(unanswerable),
         "mrr": statistics.mean(r["rr"] for r in answerable) if answerable else None,
+        "context_tokens@5": statistics.mean(r["context_tokens"] for r in rows) if rows else None,
         "p50_latency_ms": statistics.median(r["latency_ms"] for r in rows) if rows else None,
         "p95_latency_ms": (
             sorted(r["latency_ms"] for r in rows)[max(0, round(0.95 * len(rows)) - 1)] if rows else None
@@ -117,13 +165,14 @@ def print_report(result: dict, show_failures: bool, ks: tuple[int, ...] = KS) ->
     for k in ks:
         print(f"  recall@{k}: {s[f'recall@{k}']:.2f}")
     print(f"  MRR:      {s['mrr']:.3f}")
+    print(f"  context:  about {s['context_tokens@5']:.0f} tokens in the top 5 chunks")
     print(f"  latency:  p50 {s['p50_latency_ms']:.0f} ms, p95 {s['p95_latency_ms']:.0f} ms")
     print(f"\n  recall@{max(ks)} by question type:")
     for t, v in s["by_type"].items():
         print(f"    {t:<12} {v[f'recall@{max(ks)}']:.2f}")
     if "score_ranges" in s:
         r = s["score_ranges"]
-        print("\nRefusal gate (top-1 similarity)")
+        print("\nRefusal gate (best relevance score: cosine, or reranker score in rerank mode)")
         print(f"  answerable   : min {r['answerable_min']:.3f}, median {r['answerable_median']:.3f}")
         print(f"  unanswerable : max {r['unanswerable_max']:.3f}, median {r['unanswerable_median']:.3f}")
         overlap = r["unanswerable_max"] >= r["answerable_min"]
@@ -142,18 +191,34 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Evaluate retrieval quality on the question set.")
     parser.add_argument("--collection", default="demo")
     parser.add_argument("--questions", type=Path, default=DEFAULT_QUESTIONS)
-    parser.add_argument("--top-k", type=int, default=max(KS), help="Chunks retrieved per question.")
+    parser.add_argument("--mode", choices=sorted(SEARCH_MODES), default="hybrid")
+    parser.add_argument("--top-k", type=int, default=DEFAULT_TOP_K, help="Chunks retrieved per question (use 30 to see candidate recall).")
     parser.add_argument("--failures", action="store_true", help="List answerable questions that missed.")
     parser.add_argument("--out", type=Path, help="Write the full results as JSON.")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
-    from app.retrieval import search_dense
 
     questions = load_questions(args.questions)
+    from app.db import get_connection
+
+    def phrase_exists(phrase: str) -> bool:
+        pattern = "%" + normalize(phrase).replace("%", r"\%").replace("_", r"\_") + "%"
+        with get_connection() as conn:
+            return conn.execute(
+                "SELECT 1 FROM chunks WHERE collection = %s "
+                "AND regexp_replace(lower(content), '\\s+', ' ', 'g') LIKE %s LIMIT 1",
+                (args.collection, pattern),
+            ).fetchone() is not None
+
+    missing = find_missing_phrases(questions, phrase_exists)
+    if missing:
+        print("WARNING: evidence phrases found in no chunk (check the question file or parsing):")
+        for m in missing:
+            print("  ", m)
     result = evaluate(
         questions,
-        lambda text: search_dense(text, collection=args.collection, top_k=args.top_k),
+        lambda text: SEARCH_MODES[args.mode](text, collection=args.collection, top_k=args.top_k),
         ks=tuple(k for k in KS if k <= args.top_k),
     )
     print_report(result, args.failures, ks=tuple(k for k in KS if k <= args.top_k))

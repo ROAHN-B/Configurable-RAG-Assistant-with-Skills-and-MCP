@@ -24,6 +24,14 @@ CREATE TABLE IF NOT EXISTS chunks (
     ingested_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS content_tsv tsvector GENERATED ALWAYS AS (
+    setweight(to_tsvector('english', coalesce(heading, '')), 'B') ||
+    setweight(to_tsvector('english', content), 'A')
+) STORED;
+
+ALTER TABLE chunks ADD COLUMN IF NOT EXISTS page_end INTEGER;
+
+CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING gin (content_tsv);
 CREATE INDEX IF NOT EXISTS chunks_collection_idx ON chunks (collection);
 CREATE INDEX IF NOT EXISTS chunks_document_idx   ON chunks (document_id);
 CREATE INDEX IF NOT EXISTS chunks_embedding_idx  ON chunks USING hnsw (embedding vector_cosine_ops);
