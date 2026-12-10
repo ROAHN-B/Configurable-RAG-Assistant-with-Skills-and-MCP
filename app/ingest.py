@@ -7,12 +7,13 @@ from pathlib import Path
 
 from pgvector import Vector
 
-from app.chunking import Chunk, chunk_fixed
+from app.chunking import Chunk, chunk_fixed, chunk_semantic
 from app.db import close_pool, get_connection
 from app.embeddings import embed_texts
 from app.parsing import SUPPORTED_SUFFIXES, Block, parse_document
 
 Chunker = Callable[[list[Block]], list[Chunk]]
+CHUNKERS: dict[str,Chunker] = {"fixed":chunk_fixed,"semantic":chunk_semantic}
 
 
 @dataclass(frozen=True)
@@ -107,6 +108,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Ingest documents into a collection.")
     parser.add_argument("path", nargs="?", help="a file, or a folder to scan recursively")
     parser.add_argument("--collection", default="default")
+    parser.add_argument(
+        "--chunker",choices=sorted(CHUNKERS),default="semantic",
+        help="chunking strategy (default:semantic).An unchanged file is skipped even if you switch chunker , so ingest into a new --collection to compare strategies."
+    )
     parser.add_argument("--delete", metavar="FILE_NAME", help="remove a document by file name")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -122,7 +127,7 @@ def main() -> int:
         failed = 0
         for file in collect_files(args.path):
             try:
-                r = ingest_file(file, args.collection)
+                r = ingest_file(file, args.collection,CHUNKERS[args.chunker])
                 print(f"{r.status:<8} {r.source}" + (f" ({r.chunks} chunks)" if r.chunks else ""))
             except Exception as exc:  # keep going so one bad file does not stop the batch
                 failed += 1
