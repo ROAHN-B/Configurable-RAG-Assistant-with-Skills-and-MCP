@@ -1,0 +1,65 @@
+{
+  "config": {
+    "collection": "demo-semantic",
+    "retrieval_mode": "rerank",
+    "reranker_model": "BAAI/bge-reranker-base",
+    "candidate_k": 10,
+    "top_k": 5,
+    "refusal_threshold": 0.2,
+    "llm_provider": "gemini",
+    "llm_model": "gemini-3.5-flash-lite"
+  },
+  "summary": {
+    "questions": 1,
+    "errors": 0,
+    "refusal_rate_on_unanswerable": null,
+    "false_refusal_rate": 0,
+    "correctness": 1.0,
+    "fully_correct_rate": 1,
+    "faithfulness": 1,
+    "citation_precision": 1.0,
+    "citation_recall": 1.0,
+    "uncited_answer_rate": 0,
+    "evidence_retrieval_rate": 1,
+    "answers_with_unverified_citations": 0,
+    "latency_p50_ms": 43624.74499997916,
+    "latency_p95_ms": 43624.74499997916,
+    "prompt_tokens": 1673,
+    "completion_tokens": 40,
+    "cost_usd": 0.0,
+    "correctness_by_type": {
+      "conceptual": 1.0
+    }
+  },
+  "rows": [
+    {
+      "id": "q18",
+      "type": "conceptual",
+      "answerable": true,
+      "question": "Why must the access-control filter be applied before ranking in enterprise RAG?",
+      "answer": "The access-control filter must be applied before ranking (inside the search) because filtering afterwards would risk leaking restricted text and would also starve the top-K of valid results [Tutorial-6_Answers.pdf, p. 3-5].",
+      "refused": false,
+      "correct_refusal": true,
+      "unverified_citations": [],
+      "retrieved": [
+        "Tutorial-6_Answers.pdf, p. 3-5 (0.29)",
+        "Tutorial-6_Answers.pdf, p. 1-2 (0.01)",
+        "Tutorial-5_Answers.pdf, p. 1 (0.00)",
+        "Tutorial-5_Answers.pdf, p. 5 (0.00)"
+      ],
+      "retrieval_ms": 41809.75829999079,
+      "generation_ms": 1814.986699988367,
+      "total_ms": 43624.74499997916,
+      "prompt_tokens": 1673,
+      "completion_tokens": 40,
+      "cost_usd": 0.0,
+      "evidence_retrieved": true,
+      "correct": 2,
+      "faithful": 1,
+      "judge_reason": "The assistant correctly states both reasons provided in the source text (risk of leaking restricted text and starving top-K of valid results).",
+      "citation_precision": 1.0,
+      "citation_recall": 1.0,
+      "uncited": false
+    }
+  ]
+}

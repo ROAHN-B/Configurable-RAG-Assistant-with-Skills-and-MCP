@@ -1,4 +1,6 @@
+"""One streaming chat interface over two providers, chosen by LLM_PROVIDER in config."""
 import json
+import time
 from collections.abc import Iterable, Iterator
 
 import httpx
@@ -32,6 +34,30 @@ def _to_gemini_contents(messages: list[Message]) -> list[dict]:
     return [{"role": role[m["role"]], "parts": [{"text": m["content"]}]} for m in messages]
 
 
+RETRY_CODES = {429, 500, 503, 504}  # overloaded, rate-limited or a temporary server fault
+MAX_ATTEMPTS = 3
+
+
+def _is_network_error(exc: Exception) -> bool:
+    """A dropped or refused connection, as raised by the HTTP library under google-genai.
+
+    google-genai uses its own copy of httpx (httpx2), so match on the module name too.
+    """
+    if isinstance(exc, (ConnectionError, TimeoutError)):
+        return True
+    return type(exc).__module__.split(".")[0] in {"httpx", "httpx2", "httpcore", "httpcore2"}
+
+
+def _gemini_message(exc, model: str) -> str:
+    reason = str(exc.message).rstrip(".")
+    if exc.code in RETRY_CODES:
+        return (
+            f"Gemini is busy or rate-limited ({exc.code}): {reason}. "
+            "Wait a minute and try again, or set LLM_PROVIDER=ollama."
+        )
+    return f"Gemini request failed ({exc.code}): {reason}. Check GEMINI_API_KEY and GEMINI_MODEL ('{model}')."
+
+
 def _gemini_stream(system: str, messages: list[Message], temperature: float) -> Iterator[str]:
     settings = get_settings()
     if settings.gemini_api_key is None:
@@ -42,17 +68,33 @@ def _gemini_stream(system: str, messages: list[Message], temperature: float) -> 
 
     client = genai.Client(api_key=settings.gemini_api_key.get_secret_value())
     config = types.GenerateContentConfig(system_instruction=system, temperature=temperature)
-    try:
-        for chunk in client.models.generate_content_stream(
-            model=settings.gemini_model, contents=_to_gemini_contents(messages), config=config
-        ):
-            if chunk.text:
-                yield chunk.text
-    except errors.APIError as exc:
-        raise LLMError(
-            f"Gemini request failed ({exc.code}): {exc.message}. "
-            f"Check GEMINI_API_KEY and GEMINI_MODEL ('{settings.gemini_model}')."
-        ) from exc
+    for attempt in range(1, MAX_ATTEMPTS + 1):
+        started = False  # once text has been yielded we cannot safely retry the request
+        try:
+            for chunk in client.models.generate_content_stream(
+                model=settings.gemini_model, contents=_to_gemini_contents(messages), config=config
+            ):
+                if chunk.text:
+                    started = True
+                    yield chunk.text
+            return
+        except errors.APIError as exc:
+            if exc.code in RETRY_CODES and not started and attempt < MAX_ATTEMPTS:
+                time.sleep(2 * attempt)  # 2 s, then 4 s
+                continue
+            raise LLMError(_gemini_message(exc, settings.gemini_model)) from exc
+        except LLMError:
+            raise
+        except Exception as exc:  # noqa: BLE001 - only network faults are handled here
+            if not _is_network_error(exc):
+                raise
+            if not started and attempt < MAX_ATTEMPTS:
+                time.sleep(2 * attempt)
+                continue
+            raise LLMError(
+                f"Lost the connection to Gemini ({type(exc).__name__}). "
+                "Check your network and try again, or set LLM_PROVIDER=ollama."
+            ) from exc
 
 
 # ---- Ollama -------------------------------------------------------------------------
