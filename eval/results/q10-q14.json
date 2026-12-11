@@ -1,0 +1,96 @@
+{
+  "config": {
+    "collection": "demo-semantic",
+    "retrieval_mode": "rerank",
+    "reranker_model": "BAAI/bge-reranker-base",
+    "candidate_k": 10,
+    "top_k": 5,
+    "refusal_threshold": 0.2,
+    "llm_provider": "gemini",
+    "llm_model": "gemini-3.5-flash-lite"
+  },
+  "summary": {
+    "questions": 2,
+    "errors": 0,
+    "refusal_rate_on_unanswerable": null,
+    "false_refusal_rate": 1,
+    "correctness": 0.0,
+    "fully_correct_rate": 0,
+    "faithfulness": null,
+    "citation_precision": null,
+    "citation_recall": null,
+    "uncited_answer_rate": null,
+    "evidence_retrieval_rate": 1,
+    "answers_with_unverified_citations": 0,
+    "latency_p50_ms": 10918.896699993638,
+    "latency_p95_ms": 19976.514400012093,
+    "prompt_tokens": 1191,
+    "completion_tokens": 12,
+    "cost_usd": 0.0,
+    "correctness_by_type": {
+      "factual": 0.0
+    }
+  },
+  "rows": [
+    {
+      "id": "q10",
+      "type": "factual",
+      "answerable": true,
+      "question": "What is the formula for Reciprocal Rank Fusion and what is the usual value of k?",
+      "answer": "Not found in the documents.",
+      "refused": true,
+      "correct_refusal": false,
+      "unverified_citations": [],
+      "retrieved": [
+        "Tutorial-6_Answers.pdf, p. 2 (0.35)",
+        "Tutorial-6_Answers.pdf, p. 5 (0.18)",
+        "Tutorial-5_Answers.pdf, p. 4 (0.11)",
+        "Tutorial-5_Answers.pdf, p. 4 (0.05)",
+        "Tutorial-5_Answers.pdf, p. 1 (0.04)"
+      ],
+      "retrieval_ms": 18666.1705999868,
+      "generation_ms": 1310.3438000252936,
+      "total_ms": 19976.514400012093,
+      "prompt_tokens": 693,
+      "completion_tokens": 6,
+      "cost_usd": 0.0,
+      "evidence_retrieved": true,
+      "correct": 0,
+      "faithful": null,
+      "citation_precision": null,
+      "citation_recall": 0.0,
+      "uncited": false,
+      "judge_reason": "refused an answerable question"
+    },
+    {
+      "id": "q14",
+      "type": "factual",
+      "answerable": true,
+      "question": "What are the three dimensions of the RAG Triad?",
+      "answer": "Not found in the documents.",
+      "refused": true,
+      "correct_refusal": false,
+      "unverified_citations": [],
+      "retrieved": [
+        "Tutorial-5_Answers.pdf, p. 8 (0.99)",
+        "Tutorial-5_Answers.pdf, p. 1 (0.01)",
+        "Tutorial-6_Answers.pdf, p. 1 (0.01)",
+        "Tutorial-5_Answers.pdf, p. 8 (0.01)",
+        "Tutorial-6_Answers.pdf, p. 4 (0.01)"
+      ],
+      "retrieval_ms": 546.4645999891218,
+      "generation_ms": 1314.8143999860622,
+      "total_ms": 1861.278999975184,
+      "prompt_tokens": 498,
+      "completion_tokens": 6,
+      "cost_usd": 0.0,
+      "evidence_retrieved": true,
+      "correct": 0,
+      "faithful": null,
+      "citation_precision": null,
+      "citation_recall": 0.0,
+      "uncited": false,
+      "judge_reason": "refused an answerable question"
+    }
+  ]
+}

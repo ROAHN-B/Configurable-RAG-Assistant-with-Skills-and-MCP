@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
     # Storage
-    database_url: str = "postgresql://rag:rag@localhost:5432/rag" # GET AN ACTUAL LINK FROM POSTGRESSQL
+    database_url: str = "postgresql://rag:rag@localhost:5432/rag" 
 
     # Embeddings (bge-m3 produces 1024-dim vectors; the DB column size must match)
     embedding_model: str = "BAAI/bge-m3"
@@ -22,6 +22,13 @@ class Settings(BaseSettings):
     gemini_model: str = "gemini-2.5-flash"
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
+
+    price_input_per_m: float = 0.0
+    price_output_per_m: float = 0.0
+
+    context_budget_tokens: int = 350
+    context_expand_top: int = 3
+
 
     # Retrieval
     top_k: int = 5

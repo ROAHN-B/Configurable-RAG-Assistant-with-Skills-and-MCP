@@ -3,7 +3,9 @@ from functools import lru_cache
 from pathlib import Path
 
 from docling_core.types.doc import SectionHeaderItem, TableItem, TextItem, TitleItem
-from docling.document_converter import DocumentConverter
+from docling.document_converter import DocumentConverter, PdfFormatOption
+from docling.datamodel.base_models import InputFormat
+from docling.datamodel.pipeline_options import PdfPipelineOptions
 
 DOCLING_SUFFIXES = {".pdf", ".docx", ".md", ".markdown", ".html", ".htm"}
 SUPPORTED_SUFFIXES = DOCLING_SUFFIXES | {".txt"}
@@ -20,7 +22,11 @@ class Block:
 @lru_cache
 def _converter() -> DocumentConverter:
     # Building the converter is slow (it prepares the layout models), so do it once.
-    return DocumentConverter()
+    options = PdfPipelineOptions()
+    options.do_formula_enrichment = True  # recover equations as LaTeX instead of dropping them
+    return DocumentConverter(
+        format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
+    )
 
 
 def parse_document(path: str | Path) -> list[Block]:

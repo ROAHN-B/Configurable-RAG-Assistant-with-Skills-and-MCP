@@ -20,6 +20,8 @@ class Hit:
     fused_score: float | None = None  # RRF score; set only by hybrid search (it decides the order)
     page_end: int | None = None  # last page of the chunk; None or equal to page for one page
     rerank_score: float | None = None  # cross-encoder score 0-1; set only by the reranked search
+    document_id: int | None = None  # which document the chunk belongs to
+    chunk_index: int | None = None  # its position in that document, for finding neighbours
 
     @property
     def relevance(self) -> float:
@@ -69,13 +71,17 @@ def _check_args(query: str, top_k: int | None) -> int:
 
 
 def _hits(rows: list) -> list[Hit]:
-    return [Hit(r[0], r[1], r[2], r[3], r[4], r[5], float(r[6]), page_end=r[7]) for r in rows]
+    return [
+        Hit(r[0], r[1], r[2], r[3], r[4], r[5], float(r[6]), page_end=r[7], document_id=r[8], chunk_index=r[9])
+        for r in rows
+    ]
 
 
 def _dense_candidates(vector: Vector, top_k: int, filters: tuple) -> list[Hit]:
     where, params = _build_query(*filters)
     sql = (
-        "SELECT id, collection, source, page, heading, content, 1 - (embedding <=> %s) AS cosine, page_end "
+        "SELECT id, collection, source, page, heading, content, 1 - (embedding <=> %s) AS cosine, "
+        "page_end, document_id, chunk_index "
         f"FROM chunks {where} ORDER BY embedding <=> %s LIMIT %s"
     )
     with get_connection() as conn:
@@ -121,7 +127,7 @@ WITH q AS (
     GROUP BY tf.id
 )
 SELECT c.id, c.collection, c.source, c.page, c.heading, c.content,
-       1 - (c.embedding <=> %s) AS cosine, c.page_end
+       1 - (c.embedding <=> %s) AS cosine, c.page_end, c.document_id, c.chunk_index
 FROM scored JOIN chunks c ON c.id = scored.id
 ORDER BY scored.score DESC, c.id LIMIT %s
 """
@@ -132,6 +138,17 @@ def _sparse_candidates(query: str, vector: Vector, top_k: int, filters: tuple) -
     with get_connection() as conn:
         rows = conn.execute(_bm25_sql(where), [query, *params, vector, top_k]).fetchall()
     return _hits(rows)
+
+
+def fetch_window(document_id: int, low: int, high: int) -> list[Hit]:
+    """The chunks of one document with chunk_index from low to high, in reading order."""
+    sql = (
+        "SELECT id, collection, source, page, heading, content, 0.0 AS cosine, "
+        "page_end, document_id, chunk_index FROM chunks "
+        "WHERE document_id = %s AND chunk_index BETWEEN %s AND %s ORDER BY chunk_index"
+    )
+    with get_connection() as conn:
+        return _hits(conn.execute(sql, [document_id, low, high]).fetchall())
 
 
 def rrf_fuse(rankings: list[list[Hit]], top_k: int, k: int = RRF_K) -> list[Hit]:

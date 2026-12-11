@@ -104,3 +104,45 @@ def test_gate_uses_the_reranker_score_when_present(monkeypatch):
     _settings(monkeypatch, 0.5)
     assert generate.should_refuse([replace(hit(score=0.9), rerank_score=0.1)])  # cosine high, reranker low
     assert not generate.should_refuse([replace(hit(score=0.2), rerank_score=0.8)])
+
+
+def test_model_sees_the_expanded_text_and_citations_check_against_it(monkeypatch):
+    from dataclasses import replace
+
+    _settings(monkeypatch, None)
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit()])
+    monkeypatch.setattr(
+        generate, "expand_hits", lambda hits: [replace(hits[0], page=3, page_end=4, content="WIDER TEXT")]
+    )
+    seen = {}
+
+    def fake_complete(system, messages, **kw):
+        seen["prompt"] = messages[-1]["content"]
+        return "Fact [a.pdf, p. 3-4]."
+
+    monkeypatch.setattr(generate, "complete", fake_complete)
+    result = generate.answer_question("q")
+    assert "WIDER TEXT" in seen["prompt"] and "[a.pdf, p. 3-4]" in seen["prompt"]
+    assert result.unverified_citations == [] and result.hits[0].content == "WIDER TEXT"
+
+
+def test_citation_to_a_page_inside_a_merged_block_is_verified():
+    merged = [Hit(1, "c", "a.pdf", 7, "h", "x", 0.9, page_end=8)]
+    assert generate.find_unverified_citations("x [a.pdf, p. 8]", merged) == []
+    assert generate.find_unverified_citations("x [a.pdf, p. 7–8]", merged) == []
+    assert generate.find_unverified_citations("x [a.pdf, p. 9]", merged) == ["a.pdf, p. 9"]
+    assert generate.find_unverified_citations("x [b.pdf, p. 8]", merged) == ["b.pdf, p. 8"]
+
+@pytest.mark.parametrize(
+    "bracket, expected",
+    [
+        ("a.pdf, p. 4-8, p. 2", ["a.pdf, p. 4-8", "a.pdf, p. 2"]),
+        ("a.pdf, p. 10-12, b.pdf, p. 7-8", ["a.pdf, p. 10-12", "b.pdf, p. 7-8"]),
+        ("a.pdf, p. 1\u20133", ["a.pdf, p. 1-3"]),
+        ("notes.md", ["notes.md"]),
+        ("Source 2", ["Source 2"]),
+        ("my, file.pdf, p. 3", ["my, file.pdf, p. 3"]),
+    ],
+)
+def test_bracket_with_several_citations_is_split(bracket, expected):
+    assert generate.cited_labels(f"x [{bracket}]") == expected
