@@ -170,3 +170,8 @@ def test_refused_answer_stops_after_the_gate(monkeypatch):
     with tracing.trace("test") as t:
         generate.answer_question("q")
     assert [s.name for s in t.spans][-1] == "refusal_gate" and t.spans[-1].attrs["refused"] is True
+
+def test_cited_indexes_point_at_the_blocks_the_answer_uses():
+    hits = [hit(page=3), Hit(2, "demo", "a.pdf", 7, "h", "x", 0.5, page_end=8), hit(source="b.pdf", page=1)]
+    assert generate.cited_indexes("A [a.pdf, p. 8] and B [b.pdf, p. 1].", hits) == [1, 2]
+    assert generate.cited_indexes("no citations", hits) == []
