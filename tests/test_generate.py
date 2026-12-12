@@ -146,3 +146,27 @@ def test_citation_to_a_page_inside_a_merged_block_is_verified():
 )
 def test_bracket_with_several_citations_is_split(bracket, expected):
     assert generate.cited_labels(f"x [{bracket}]") == expected
+
+def test_answer_is_traced_with_steps_tokens_and_outcome(monkeypatch):
+    from app import tracing
+
+    _settings(monkeypatch, None)
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit()])
+    monkeypatch.setattr(generate, "complete", lambda *a, **k: "Twenty days [a.pdf, p. 3].")
+    with tracing.trace("test") as t:
+        generate.answer_question("How many days?")
+    names = [s.name for s in t.spans]
+    assert names == ["test", "answer_question", "retrieve", "refusal_gate", "expand_context", "generate"]
+    request = t.spans[1].attrs
+    assert request["refused"] is False and request["prompt_tokens"] > 0 and request["hits"] == 1
+    assert t.spans[-1].attrs["completion_tokens"] > 0 and "cost_usd" in t.spans[-1].attrs
+
+
+def test_refused_answer_stops_after_the_gate(monkeypatch):
+    from app import tracing
+
+    _settings(monkeypatch, 0.9)
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit(score=0.1)])
+    with tracing.trace("test") as t:
+        generate.answer_question("q")
+    assert [s.name for s in t.spans][-1] == "refusal_gate" and t.spans[-1].attrs["refused"] is True
