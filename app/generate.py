@@ -2,6 +2,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
+from app import tracing
 from app.chunking import estimate_tokens
 from app.config import get_settings
 from app.context import expand_hits
@@ -140,28 +141,66 @@ def answer_question(
     collection: str | None = None,
     top_k: int | None = None,
 ) -> Answer:
+    with tracing.trace(
+        "answer_question", collection=collection, question=tracing.content(question), history_turns=len(history or [])
+    ) as request:
+        result = _answer_question(question, history, collection, top_k)
+        request.set(
+            refused=result.refused,
+            hits=len(result.hits),
+            unverified_citations=len(result.unverified_citations),
+            prompt_tokens=result.prompt_tokens,
+            completion_tokens=result.completion_tokens,
+            answer=tracing.content(result.text),
+        )
+        return result
+
+
+def _answer_question(
+    question: str, history: list[Message] | None, collection: str | None, top_k: int | None
+) -> Answer:
+    settings = get_settings()
     start = time.perf_counter()
-    hits = search(question, collection=collection, top_k=top_k)
+    with tracing.span("retrieve", mode=settings.retrieval_mode) as step:
+        hits = search(question, collection=collection, top_k=top_k)
+        step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
     retrieval_ms = (time.perf_counter() - start) * 1000
-    if should_refuse(hits):
+    with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
+        refuse = should_refuse(hits)
+        step.set(refused=refuse)
+    if refuse:
         return Answer(NOT_FOUND, refused=True, hits=hits, retrieval_ms=retrieval_ms)
 
-    hits = expand_hits(hits)  # grow the best chunks with their neighbours (see app/context.py)
+    with tracing.span("expand_context") as step:
+        before = sum(estimate_tokens(h.content) for h in hits)
+        hits = expand_hits(hits)  # grow the best chunks with their neighbours (see app/context.py)
+        step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
     messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
+    prompt_tokens = estimate_tokens(SYSTEM_PROMPT) + sum(estimate_tokens(m["content"]) for m in messages)
     start = time.perf_counter()
-    text = complete(SYSTEM_PROMPT, messages).strip()
+    with tracing.span("generate", provider=settings.llm_provider, prompt_tokens=prompt_tokens) as step:
+        text = complete(SYSTEM_PROMPT, messages).strip()
+        completion_tokens = estimate_tokens(text)
+        step.set(
+            completion_tokens=completion_tokens,
+            cost_usd=round(
+                prompt_tokens / 1e6 * settings.price_input_per_m
+                + completion_tokens / 1e6 * settings.price_output_per_m,
+                6,
+            ),
+        )
     generation_ms = (time.perf_counter() - start) * 1000
+    unverified = find_unverified_citations(text, hits)
     return Answer(
         text=text,
         refused=text.lower().startswith(NOT_FOUND.lower().rstrip(".")),
         hits=hits,
-        unverified_citations=find_unverified_citations(text, hits),
+        unverified_citations=unverified,
         retrieval_ms=retrieval_ms,
         generation_ms=generation_ms,
-        prompt_tokens=estimate_tokens(SYSTEM_PROMPT) + sum(estimate_tokens(m["content"]) for m in messages),
-        completion_tokens=estimate_tokens(text),
+        prompt_tokens=prompt_tokens,
+        completion_tokens=completion_tokens,
     )
-
 
 if __name__ == "__main__":
     import argparse
@@ -172,6 +211,7 @@ if __name__ == "__main__":
     parser.add_argument("--collection")
     parser.add_argument("--top-k", type=int)
     parser.add_argument("--show-context", action="store_true", help="print the exact sources given to the model")
+    parser.add_argument("--trace",action="store_true",help="print where the time went")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
@@ -187,3 +227,7 @@ if __name__ == "__main__":
     print("sources retrieved:")
     for h in result.hits:
         print(f"  score={h.score:.3f}  {source_label(h)}  [{h.heading}]")
+    with tracing.trace("cli") as request:
+        result = answer_question(args.question, collection=args.collection,top_k = args.top_k )
+    if args.trace:
+        print("\n" + tracing.format_trace(request))    

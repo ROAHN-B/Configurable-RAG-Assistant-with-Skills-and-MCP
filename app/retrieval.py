@@ -3,6 +3,7 @@ from datetime import date
 
 from pgvector import Vector
 
+from app import tracing 
 from app.config import get_settings
 from app.db import get_connection
 from app.embeddings import embed_query
@@ -204,10 +205,15 @@ def search_hybrid(
     """Dense and keyword search side by side, merged with RRF. Each hit's `score` stays cosine."""
     top_k = _check_args(query, top_k)
     candidate_k = max(candidate_k or get_settings().candidate_k, top_k)
-    vector = Vector(embed_query(query))  # embedded once, used by both searches
+    with tracing.span("embed_query"):
+        vector = Vector(embed_query(query))  # embedded once, used by both searches
     filters = (collection, source, ingested_after)
-    dense = _dense_candidates(vector, candidate_k, filters)
-    sparse = _sparse_candidates(query, vector, candidate_k, filters)
+    with tracing.span("dense_search", candidate_k=candidate_k) as step:
+        dense = _dense_candidates(vector, candidate_k, filters)
+        step.set(hits=len(dense))
+    with tracing.span("sparse_search", candidate_k=candidate_k) as step:
+        sparse = _sparse_candidates(query, vector, candidate_k, filters)
+        step.set(hits=len(sparse))
     return rrf_fuse([dense, sparse], top_k)
 
 
@@ -225,7 +231,8 @@ def search_reranked(
     top_k = _check_args(query, top_k)
     candidate_k = max(candidate_k or get_settings().candidate_k, top_k)
     candidates = search_hybrid(query, collection, candidate_k, source, ingested_after, candidate_k)
-    return rerank(query, candidates, top_k)
+    with tracing.span("rerank",model=get_settings().reranker_model, candidates=len(candidates)):
+        return rerank(query,candidates,top_k)
 
 
 SEARCH_MODES = {

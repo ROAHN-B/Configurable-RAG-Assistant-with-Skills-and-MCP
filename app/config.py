@@ -23,6 +23,9 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1"
 
+    trace_file: str | None = None
+    trace_content: bool = True
+    
     price_input_per_m: float = 0.0
     price_output_per_m: float = 0.0
 
