@@ -191,3 +191,9 @@ def test_default_collection_is_used_when_the_request_names_none(client, monkeypa
     body = {"question": "q", **({"collection": requested} if requested else {})}
     client.post("/chat", json=body)
     assert seen["collection"] == expected
+
+def test_collections_lists_what_is_ingested(client, monkeypatch):
+    rows = [{"name": "demo", "documents": 4, "chunks": 133, "last_ingested": "2026-12-11T10:00:00+00:00"}]
+    monkeypatch.setattr(api, "list_collections", lambda: rows)
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(_env_file=None, default_collection="demo"))
+    assert client.get("/collections").json() == {"collections": rows, "default": "demo"}

@@ -290,4 +290,4 @@ def list_collections() -> list[dict]:
 
 @app.get("/collections")
 def collections():
-    return {"collections": list_collections()}
+    return {"collections": list_collections(),"default":get_settings().default_collection}
