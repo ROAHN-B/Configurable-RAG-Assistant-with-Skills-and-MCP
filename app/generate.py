@@ -1,12 +1,13 @@
 import re
 import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 
 from app import tracing
 from app.chunking import estimate_tokens
 from app.config import get_settings
 from app.context import expand_hits
-from app.llm import Message, complete
+from app.llm import Message, complete, stream_chat
 from app.retrieval import Hit, search
 
 NOT_FOUND = "Not found in the documents."
@@ -135,6 +136,80 @@ def should_refuse(hits: list[Hit]) -> bool:
     return threshold is not None and max(h.relevance for h in hits) < threshold
 
 
+@dataclass
+class Prepared:
+    hits: list[Hit]
+    refused: bool  # the retrieval gate said the evidence is too weak
+    messages: list[Message]
+    prompt_tokens: int
+    retrieval_ms: float
+
+
+def prepare(
+    question: str,
+    history: list[Message] | None = None,
+    collection: str | None = None,
+    top_k: int | None = None,
+) -> Prepared:
+    """Retrieve, apply the refusal gate, expand the context and build the prompt."""
+    settings = get_settings()
+    start = time.perf_counter()
+    with tracing.span("retrieve", mode=settings.retrieval_mode) as step:
+        hits = search(question, collection=collection, top_k=top_k)
+        step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
+    retrieval_ms = (time.perf_counter() - start) * 1000
+    with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
+        refuse = should_refuse(hits)
+        step.set(refused=refuse)
+    if refuse:
+        return Prepared(hits, True, [], 0, retrieval_ms)
+
+    with tracing.span("expand_context") as step:
+        before = sum(estimate_tokens(h.content) for h in hits)
+        hits = expand_hits(hits)  # grow the best chunks with their neighbours (see app/context.py)
+        step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
+    messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
+    prompt_tokens = estimate_tokens(SYSTEM_PROMPT) + sum(estimate_tokens(m["content"]) for m in messages)
+    return Prepared(hits, False, messages, prompt_tokens, retrieval_ms)
+
+
+def _generation_attrs(prepared: Prepared, text: str) -> dict:
+    settings = get_settings()
+    completion_tokens = estimate_tokens(text)
+    return {
+        "completion_tokens": completion_tokens,
+        "cost_usd": round(
+            prepared.prompt_tokens / 1e6 * settings.price_input_per_m
+            + completion_tokens / 1e6 * settings.price_output_per_m,
+            6,
+        ),
+    }
+
+
+def finish(prepared: Prepared, text: str, generation_ms: float) -> Answer:
+    """Turn the model's reply into an Answer: detect a refusal and check the citations."""
+    return Answer(
+        text=text,
+        refused=text.lower().startswith(NOT_FOUND.lower().rstrip(".")),
+        hits=prepared.hits,
+        unverified_citations=find_unverified_citations(text, prepared.hits),
+        retrieval_ms=prepared.retrieval_ms,
+        generation_ms=generation_ms,
+        prompt_tokens=prepared.prompt_tokens,
+        completion_tokens=estimate_tokens(text),
+    )
+
+
+def cited_indexes(text: str, hits: list[Hit]) -> list[int]:
+    """Positions in `hits` of the context blocks the answer actually cites."""
+    matched = [h for label in cited_labels(text) for h in hits_for_label(label, hits)]
+    return [i for i, h in enumerate(hits) if any(h is m for m in matched)]
+
+
+def _refused_answer(prepared: Prepared) -> Answer:
+    return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms)
+
+
 def answer_question(
     question: str,
     history: list[Message] | None = None,
@@ -144,7 +219,15 @@ def answer_question(
     with tracing.trace(
         "answer_question", collection=collection, question=tracing.content(question), history_turns=len(history or [])
     ) as request:
-        result = _answer_question(question, history, collection, top_k)
+        prepared = prepare(question, history, collection, top_k)
+        if prepared.refused:
+            result = _refused_answer(prepared)
+        else:
+            start = time.perf_counter()
+            with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
+                text = complete(SYSTEM_PROMPT, prepared.messages).strip()
+                step.set(**_generation_attrs(prepared, text))
+            result = finish(prepared, text, (time.perf_counter() - start) * 1000)
         request.set(
             refused=result.refused,
             hits=len(result.hits),
@@ -156,51 +239,34 @@ def answer_question(
         return result
 
 
-def _answer_question(
-    question: str, history: list[Message] | None, collection: str | None, top_k: int | None
-) -> Answer:
-    settings = get_settings()
-    start = time.perf_counter()
-    with tracing.span("retrieve", mode=settings.retrieval_mode) as step:
-        hits = search(question, collection=collection, top_k=top_k)
-        step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
-    retrieval_ms = (time.perf_counter() - start) * 1000
-    with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
-        refuse = should_refuse(hits)
-        step.set(refused=refuse)
-    if refuse:
-        return Answer(NOT_FOUND, refused=True, hits=hits, retrieval_ms=retrieval_ms)
+def stream_answer(
+    question: str,
+    history: list[Message] | None = None,
+    collection: str | None = None,
+    top_k: int | None = None,
+) -> Iterator[tuple[str, object]]:
+    """Like answer_question, but yields as it goes, for a chat UI.
 
-    with tracing.span("expand_context") as step:
-        before = sum(estimate_tokens(h.content) for h in hits)
-        hits = expand_hits(hits)  # grow the best chunks with their neighbours (see app/context.py)
-        step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
-    messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
-    prompt_tokens = estimate_tokens(SYSTEM_PROMPT) + sum(estimate_tokens(m["content"]) for m in messages)
+    Yields ("sources", hits) once retrieval is done, then ("token", text) for each piece the
+    model writes, then ("answer", Answer). A refused question yields no sources and the
+    refusal text as one token. Run it to the end inside one thread: spans use a context variable.
+    """
+    prepared = prepare(question, history, collection, top_k)
+    if prepared.refused:
+        yield "sources", []
+        yield "token", NOT_FOUND
+        yield "answer", _refused_answer(prepared)
+        return
+    yield "sources", prepared.hits
+    pieces: list[str] = []
     start = time.perf_counter()
-    with tracing.span("generate", provider=settings.llm_provider, prompt_tokens=prompt_tokens) as step:
-        text = complete(SYSTEM_PROMPT, messages).strip()
-        completion_tokens = estimate_tokens(text)
-        step.set(
-            completion_tokens=completion_tokens,
-            cost_usd=round(
-                prompt_tokens / 1e6 * settings.price_input_per_m
-                + completion_tokens / 1e6 * settings.price_output_per_m,
-                6,
-            ),
-        )
-    generation_ms = (time.perf_counter() - start) * 1000
-    unverified = find_unverified_citations(text, hits)
-    return Answer(
-        text=text,
-        refused=text.lower().startswith(NOT_FOUND.lower().rstrip(".")),
-        hits=hits,
-        unverified_citations=unverified,
-        retrieval_ms=retrieval_ms,
-        generation_ms=generation_ms,
-        prompt_tokens=prompt_tokens,
-        completion_tokens=completion_tokens,
-    )
+    with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
+        for piece in stream_chat(SYSTEM_PROMPT, prepared.messages):
+            pieces.append(piece)
+            yield "token", piece
+        text = "".join(pieces).strip()
+        step.set(**_generation_attrs(prepared, text))
+    yield "answer", finish(prepared, text, (time.perf_counter() - start) * 1000)
 
 if __name__ == "__main__":
     import argparse
