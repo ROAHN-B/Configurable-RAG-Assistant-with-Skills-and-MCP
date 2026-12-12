@@ -1,0 +1,202 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, API_URL, getCollections, streamChat } from "@/lib/api";
+import { buildHistory } from "@/lib/citations";
+import type { ChatMessage, CollectionInfo } from "@/lib/types";
+import { Message } from "./Message";
+
+const EXAMPLES = [
+  "What are the three dimensions of the RAG Triad?",
+  "What is the formula for Reciprocal Rank Fusion and what is the usual value of k?",
+  "When does BM25 fail where dense search succeeds?",
+];
+const STORAGE_KEY = "rag.collection";
+const ALL = "*"; // the API's way of saying "search every collection"
+
+let counter = 0;
+const newId = () => `m${Date.now()}-${counter++}`;
+
+function remembered(): string | null {
+  try {
+    return localStorage.getItem(STORAGE_KEY);
+  } catch {
+    return null; // storage can be blocked; the choice just is not remembered
+  }
+}
+
+export function Chat() {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [collections, setCollections] = useState<CollectionInfo[]>([]);
+  const [collection, setCollection] = useState<string>("");
+  const [apiProblem, setApiProblem] = useState<string | null>(null);
+  const abort = useRef<AbortController | null>(null);
+  const bottom = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getCollections(controller.signal)
+      .then(({ collections: list, default: serverDefault }) => {
+        setCollections(list);
+        const names = list.map((c) => c.name);
+        const saved = remembered();
+        const pick =
+          (saved && (saved === ALL || names.includes(saved)) ? saved : null) ??
+          (serverDefault && names.includes(serverDefault) ? serverDefault : null) ??
+          names[0] ??
+          ALL;
+        setCollection(pick);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) {
+          setApiProblem(error instanceof ApiError ? error.message : `Cannot reach the API at ${API_URL}.`);
+        }
+      });
+    return () => controller.abort();
+  }, []);
+
+  useEffect(() => {
+    bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages]);
+
+  const choose = (name: string) => {
+    setCollection(name);
+    try {
+      localStorage.setItem(STORAGE_KEY, name);
+    } catch {
+      /* not remembered */
+    }
+  };
+
+  const send = useCallback(
+    async (question: string, base: ChatMessage[]) => {
+      const text = question.trim();
+      if (!text) return;
+      const history = buildHistory(base);
+      const botId = newId();
+      const user: ChatMessage = { id: newId(), role: "user", text, status: "done", citations: [], refused: false, stopped: false };
+      const bot: ChatMessage = { id: botId, role: "assistant", text: "", status: "retrieving", citations: [], refused: false, stopped: false };
+      setMessages([...base, user, bot]);
+      setBusy(true);
+      const controller = new AbortController();
+      abort.current = controller;
+      const patch = (change: Partial<ChatMessage> | ((m: ChatMessage) => Partial<ChatMessage>)) =>
+        setMessages((all) => all.map((m) => (m.id === botId ? { ...m, ...(typeof change === "function" ? change(m) : change) } : m)));
+      try {
+        await streamChat(
+          { question: text, collection: collection || undefined, history },
+          {
+            onSources: (citations) => patch({ citations, status: "streaming" }),
+            onToken: (piece) => patch((m) => ({ text: m.text + piece, status: "streaming" })),
+            onDone: (done) => patch({ text: done.answer, refused: done.refused, done, status: "done" }),
+          },
+          controller.signal,
+        );
+      } catch (error) {
+        if (controller.signal.aborted) {
+          patch({ status: "done", stopped: true }); // keep whatever had arrived; Message shows it as stopped
+        } else {
+          const known = error instanceof ApiError;
+          patch({
+            status: "error",
+            error: {
+              message: known ? error.message : `Cannot reach the API at ${API_URL}. Is it running?`,
+              requestId: known ? error.requestId : undefined,
+            },
+          });
+        }
+      } finally {
+        setBusy(false);
+        abort.current = null;
+      }
+    },
+    [collection],
+  );
+
+  const submit = () => {
+    if (busy || !input.trim()) return;
+    const question = input;
+    setInput("");
+    void send(question, messages);
+  };
+
+  const retry = (botIndex: number) => {
+    const asked = messages[botIndex - 1];
+    if (!asked || busy) return;
+    void send(asked.text, messages.slice(0, botIndex - 1));
+  };
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <h1>Documents assistant</h1>
+        <label className="picker">
+          Collection
+          <select value={collection} onChange={(e) => choose(e.target.value)} disabled={busy || collections.length === 0}>
+            {collections.map((c) => (
+              <option key={c.name} value={c.name}>
+                {c.name} ({c.documents} docs)
+              </option>
+            ))}
+            {collections.length > 0 && <option value={ALL}>All collections</option>}
+          </select>
+        </label>
+      </header>
+
+      <main className="thread">
+        {apiProblem && <div className="banner">{apiProblem} Start it with <code>uvicorn app.api:app</code>.</div>}
+        {messages.length === 0 && (
+          <div className="empty">
+            <h2>Ask about your documents</h2>
+            <p>Answers come only from the selected collection and cite their sources. If the documents do not cover a question, you will be told so.</p>
+            <div className="examples">
+              {EXAMPLES.map((example) => (
+                <button key={example} onClick={() => void send(example, messages)} disabled={busy || !collection}>
+                  {example}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {messages.map((m, i) => (
+          <Message key={m.id} message={m} onRetry={m.status === "error" && !busy ? () => retry(i) : undefined} />
+        ))}
+        <div ref={bottom} />
+      </main>
+
+      <form
+        className="composer"
+        onSubmit={(e) => {
+          e.preventDefault();
+          submit();
+        }}
+      >
+        <textarea
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey) {
+              e.preventDefault();
+              submit();
+            }
+          }}
+          placeholder="Ask a question…"
+          rows={1}
+          maxLength={4000}
+          aria-label="Question"
+        />
+        {busy ? (
+          <button type="button" className="stop" onClick={() => abort.current?.abort()}>
+            Stop
+          </button>
+        ) : (
+          <button type="submit" disabled={!input.trim() || !collection}>
+            Send
+          </button>
+        )}
+      </form>
+    </div>
+  );
+}
