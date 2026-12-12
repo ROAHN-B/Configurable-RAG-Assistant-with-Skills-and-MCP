@@ -6,3 +6,5 @@ data/
 .pytest_cache/
 parsed.json
 logs/
+.next
+node_modules
