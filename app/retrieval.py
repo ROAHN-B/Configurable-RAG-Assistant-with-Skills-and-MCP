@@ -244,11 +244,16 @@ SEARCH_MODES = {
 
 
 def search(
-    query: str, collection: str | None = None, top_k: int | None = None, mode: str | None = None
+    query: str,
+    collection: str | None = None,
+    top_k: int | None = None,
+    mode: str | None = None,
+    source: str | None = None,
 ) -> list[Hit]:
-    """Search with the configured mode (RETRIEVAL_MODE, default hybrid) unless one is given."""
-    return SEARCH_MODES[mode or get_settings().retrieval_mode](query, collection, top_k)
-
+    """Search with the configured mode (RETRIEVAL_MODE, default hybrid) unless one is given.
+    `source` limits the search to one file name."""
+    find = SEARCH_MODES[mode or get_settings().retrieval_mode]
+    return find(query, collection, top_k, source=source) if source else find(query, collection, top_k)
 
 if __name__ == "__main__":
     import argparse

@@ -3,7 +3,9 @@
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { hideOpenBracket, linkCitations } from "@/lib/citations";
-import type { ChatMessage, Citation } from "@/lib/types";
+import type { ChatMessage, Citation, SkillUse } from "@/lib/types";
+import { describeSkill } from  "@/lib/skills";
+
 
 function SourceCard({
   number,
@@ -31,6 +33,20 @@ function SourceCard({
       {open && <pre className="source-text">{citation.content}</pre>}
     </div>
   );
+}
+
+function skillOf(message: ChatMessage): SkillUse | null {
+  if (message.done) {
+    return message.done.skill
+      ? { name: message.done.skill, auto: message.done.skill_auto, score: message.done.skill_score }
+      : null;
+  }
+  return message.skill ?? null;
+}
+
+function SkillTag({ message }: { message: ChatMessage }) {
+  const text = describeSkill(skillOf(message), Boolean(message.autoSkill));
+  return text ? <div className="skill-tag">{text}</div> : null;
 }
 
 export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
@@ -78,6 +94,7 @@ export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: 
   if (message.refused) {
     return (
       <div className="message assistant refusal">
+        <SkillTag message={message}/>
         <strong>Not found in the documents.</strong>
         <div className="meta">I only answer from the documents in this collection, and nothing relevant turned up.</div>
         {message.done && <Footer message={message} />}
@@ -94,6 +111,7 @@ export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: 
 
   return (
     <div className="message assistant">
+      <SkillTag message={message}/>
       <div className="answer">
         <ReactMarkdown
           components={{

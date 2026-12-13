@@ -175,3 +175,96 @@ def test_cited_indexes_point_at_the_blocks_the_answer_uses():
     hits = [hit(page=3), Hit(2, "demo", "a.pdf", 7, "h", "x", 0.5, page_end=8), hit(source="b.pdf", page=1)]
     assert generate.cited_indexes("A [a.pdf, p. 8] and B [b.pdf, p. 1].", hits) == [1, 2]
     assert generate.cited_indexes("no citations", hits) == []
+
+# ---- skills ----
+
+def _skill(**overrides):
+    from pathlib import Path
+
+    from app.skills import Skill
+
+    fields = dict(name="brief", description="d", instructions="Answer in one line.", path=Path("brief/SKILL.md"))
+    return Skill(**{**fields, **overrides})
+
+
+def _capture(monkeypatch):
+    seen = {}
+
+    def fake_search(question, **kw):
+        seen["search"] = kw
+        return [hit()]
+
+    def fake_complete(system, messages, **kw):
+        seen["system"] = system
+        return "Twenty days [a.pdf, p. 3]."
+
+    _settings(monkeypatch, None)
+    monkeypatch.setattr(generate, "search", fake_search)
+    monkeypatch.setattr(generate, "expand_hits", lambda hits: hits)
+    monkeypatch.setattr(generate, "complete", fake_complete)
+    return seen
+
+
+def test_without_a_skill_nothing_changes(monkeypatch):
+    seen = _capture(monkeypatch)
+    result = generate.answer_question("q")
+    assert seen["system"] == generate.SYSTEM_PROMPT and result.skill is None
+    assert seen["search"] == {"collection": None, "top_k": None, "source": None}
+
+
+def test_a_skill_sets_the_prompt_and_retrieval_defaults(monkeypatch):
+    seen = _capture(monkeypatch)
+    skill = _skill(collection="handbook", top_k=3, filters={"source": "a.pdf"})
+    result = generate.answer_question("q", skill=skill)
+    assert seen["system"].startswith(generate.SYSTEM_PROMPT) and "Answer in one line." in seen["system"]
+    assert seen["search"] == {"collection": "handbook", "top_k": 3, "source": "a.pdf"}
+    assert result.skill == "brief"
+
+
+def test_what_the_caller_passes_beats_the_skill(monkeypatch):
+    seen = _capture(monkeypatch)
+    generate.answer_question("q", collection="other", top_k=9, skill=_skill(collection="handbook", top_k=3))
+    assert seen["search"]["collection"] == "other" and seen["search"]["top_k"] == 9
+
+
+def test_a_refusal_still_happens_under_a_skill(monkeypatch):
+    _settings(monkeypatch, 0.5)
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit(score=0.1)])
+    monkeypatch.setattr(generate, "complete", lambda *a, **k: pytest.fail("LLM was called"))
+    result = generate.answer_question("q", skill=_skill())
+    assert result.refused and result.skill == "brief"
+
+
+def test_streaming_uses_the_skill_prompt(monkeypatch):
+    seen = _capture(monkeypatch)
+
+    def fake_stream(system, messages, **kw):
+        seen["stream_system"] = system
+        yield "Twenty days [a.pdf, p. 3]."
+
+    monkeypatch.setattr(generate, "stream_chat", fake_stream)
+    events = list(generate.stream_answer("q", skill=_skill()))
+    assert "Answer in one line." in seen["stream_system"]
+    assert events[-1][1].skill == "brief"
+
+
+def test_the_skill_name_is_recorded_in_the_trace(monkeypatch):
+    from app import tracing
+
+    _capture(monkeypatch)
+    with tracing.trace("t") as root:
+        generate.answer_question("q", skill=_skill())
+    spans = {sp.name: sp.attrs for sp in root.spans}
+    assert spans["answer_question"]["skill"] == "brief" and spans["retrieve"]["skill"] == "brief"
+
+def test_number_ranges_in_prose_are_not_mistaken_for_citations():
+    text = "Scores on different scales, such as BM25 versus cosine in [-1, 1] [a.pdf, p. 3], or [0, 1]."
+    assert generate.cited_labels(text) == ["a.pdf, p. 3"]
+    assert generate.find_unverified_citations(text, [hit()]) == []
+    # a bracket with words that is not a real source is still reported
+    assert generate.find_unverified_citations("x [Source 2]", [hit()]) == ["Source 2"]
+
+def test_star_means_every_collection(monkeypatch):
+    seen = _capture(monkeypatch)
+    generate.answer_question("q", collection="*", skill=_skill(collection="handbook"))
+    assert seen["search"]["collection"] is None
