@@ -9,8 +9,10 @@ from app.config import get_settings
 from app.context import expand_hits
 from app.llm import Message, complete, stream_chat
 from app.retrieval import Hit, search
+from app.skills import Skill, get_registry
 
 NOT_FOUND = "Not found in the documents."
+ALL_COLLECTIONS= "*"
 
 SYSTEM_PROMPT = f"""You answer questions using ONLY the sources provided in the user's message.
 
@@ -36,6 +38,7 @@ class Answer:
     generation_ms: float = 0.0
     prompt_tokens: int = 0
     completion_tokens: int = 0
+    skill: str | None = None
 
 
 def source_label(hit: Hit) -> str:
@@ -85,6 +88,7 @@ def cited_labels(text: str) -> list[str]:
     labels = [
         label
         for group in re.findall(r"\[([^\[\]]+)\]", text)
+        if re.search(r"[A-Za-z]",group)
         for part in group.split(";")
         for label in _expand_citation(part.strip())
     ]
@@ -143,6 +147,8 @@ class Prepared:
     messages: list[Message]
     prompt_tokens: int
     retrieval_ms: float
+    system : str = SYSTEM_PROMPT
+    skill: str | None= None
 
 
 def prepare(
@@ -150,27 +156,41 @@ def prepare(
     history: list[Message] | None = None,
     collection: str | None = None,
     top_k: int | None = None,
+    skill: Skill | None = None,
 ) -> Prepared:
-    """Retrieve, apply the refusal gate, expand the context and build the prompt."""
+    """Retrieve, apply the refusal gate, expand the context and build the prompt.
+
+    A skill supplies defaults (collection, top_k, source filter) and adds to the system prompt;
+    anything the caller passes explicitly wins over the skill.
+    """
     settings = get_settings()
+    system = skill.system_prompt(SYSTEM_PROMPT) if skill else SYSTEM_PROMPT
+    skill_name = skill.name if skill else None
+    source = None
+    if skill:
+        collection = collection or skill.collection
+        top_k = top_k or skill.top_k
+        source = skill.filters.get("source")
     start = time.perf_counter()
-    with tracing.span("retrieve", mode=settings.retrieval_mode) as step:
-        hits = search(question, collection=collection, top_k=top_k)
+    if collection == ALL_COLLECTIONS:
+        collection= None
+    with tracing.span("retrieve", mode=settings.retrieval_mode, skill=skill_name) as step:
+        hits = search(question, collection=collection, top_k=top_k, source=source)
         step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
     retrieval_ms = (time.perf_counter() - start) * 1000
     with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
         refuse = should_refuse(hits)
         step.set(refused=refuse)
     if refuse:
-        return Prepared(hits, True, [], 0, retrieval_ms)
+        return Prepared(hits, True, [], 0, retrieval_ms,system,skill_name)
 
     with tracing.span("expand_context") as step:
         before = sum(estimate_tokens(h.content) for h in hits)
         hits = expand_hits(hits)  # grow the best chunks with their neighbours (see app/context.py)
         step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
     messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
-    prompt_tokens = estimate_tokens(SYSTEM_PROMPT) + sum(estimate_tokens(m["content"]) for m in messages)
-    return Prepared(hits, False, messages, prompt_tokens, retrieval_ms)
+    prompt_tokens = estimate_tokens(system) + sum(estimate_tokens(m["content"]) for m in messages)
+    return Prepared(hits, False, messages, prompt_tokens, retrieval_ms,system,skill_name)
 
 
 def _generation_attrs(prepared: Prepared, text: str) -> dict:
@@ -197,6 +217,7 @@ def finish(prepared: Prepared, text: str, generation_ms: float) -> Answer:
         generation_ms=generation_ms,
         prompt_tokens=prepared.prompt_tokens,
         completion_tokens=estimate_tokens(text),
+        skill=prepared.skill,
     )
 
 
@@ -207,7 +228,7 @@ def cited_indexes(text: str, hits: list[Hit]) -> list[int]:
 
 
 def _refused_answer(prepared: Prepared) -> Answer:
-    return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms)
+    return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms,skill=prepared.skill)
 
 
 def answer_question(
@@ -215,17 +236,22 @@ def answer_question(
     history: list[Message] | None = None,
     collection: str | None = None,
     top_k: int | None = None,
+    skill: Skill | None = None,
 ) -> Answer:
     with tracing.trace(
-        "answer_question", collection=collection, question=tracing.content(question), history_turns=len(history or [])
+        "answer_question", 
+        collection=collection, 
+        question=tracing.content(question), 
+        history_turns=len(history or []),
+        skill=skill.name if skill else None,
     ) as request:
-        prepared = prepare(question, history, collection, top_k)
+        prepared = prepare(question, history, collection, top_k,skill)
         if prepared.refused:
             result = _refused_answer(prepared)
         else:
             start = time.perf_counter()
             with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
-                text = complete(SYSTEM_PROMPT, prepared.messages).strip()
+                text = complete(prepared.system, prepared.messages).strip()
                 step.set(**_generation_attrs(prepared, text))
             result = finish(prepared, text, (time.perf_counter() - start) * 1000)
         request.set(
@@ -244,6 +270,7 @@ def stream_answer(
     history: list[Message] | None = None,
     collection: str | None = None,
     top_k: int | None = None,
+    skill:Skill | None = None,
 ) -> Iterator[tuple[str, object]]:
     """Like answer_question, but yields as it goes, for a chat UI.
 
@@ -251,7 +278,7 @@ def stream_answer(
     model writes, then ("answer", Answer). A refused question yields no sources and the
     refusal text as one token. Run it to the end inside one thread: spans use a context variable.
     """
-    prepared = prepare(question, history, collection, top_k)
+    prepared = prepare(question, history, collection, top_k,skill)
     if prepared.refused:
         yield "sources", []
         yield "token", NOT_FOUND
@@ -261,7 +288,7 @@ def stream_answer(
     pieces: list[str] = []
     start = time.perf_counter()
     with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
-        for piece in stream_chat(SYSTEM_PROMPT, prepared.messages):
+        for piece in stream_chat(prepared.system, prepared.messages):
             pieces.append(piece)
             yield "token", piece
         text = "".join(pieces).strip()
@@ -276,24 +303,32 @@ if __name__ == "__main__":
     parser.add_argument("question")
     parser.add_argument("--collection")
     parser.add_argument("--top-k", type=int)
+    parser.add_argument("--skill", help="answer with this skill (see python -m app.skills)")
     parser.add_argument("--show-context", action="store_true", help="print the exact sources given to the model")
-    parser.add_argument("--trace",action="store_true",help="print where the time went")
+    parser.add_argument("--trace", action="store_true", help="print where the time went")
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
 
-    result = answer_question(args.question, collection=args.collection, top_k=args.top_k)
+    chosen = None
+    if args.skill:
+        chosen = get_registry().get(args.skill)
+        if not chosen:
+            names = ", ".join(sk.name for sk in get_registry().skills()) or "none"
+            sys.exit(f"No skill named '{args.skill}'. Available: {names}")
+
+    with tracing.trace("cli") as request:
+        result = answer_question(args.question, collection=args.collection, top_k=args.top_k, skill=chosen)
+
     if args.show_context:
         print("---- context sent to the model ----")
         print(build_context(result.hits))
         print("---- answer ----")
     print(result.text)
-    print(f"\nrefused: {result.refused}")
+    print(f"\nrefused: {result.refused}" + (f"   skill: {result.skill}" if result.skill else ""))
     if result.unverified_citations:
         print(f"WARNING citations not in retrieved sources: {result.unverified_citations}")
     print("sources retrieved:")
     for h in result.hits:
         print(f"  score={h.score:.3f}  {source_label(h)}  [{h.heading}]")
-    with tracing.trace("cli") as request:
-        result = answer_question(args.question, collection=args.collection,top_k = args.top_k )
     if args.trace:
-        print("\n" + tracing.format_trace(request))    
+        print("\n" + tracing.format_trace(request))

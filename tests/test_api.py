@@ -47,7 +47,7 @@ def test_chat_returns_answer_citations_and_marks_the_cited_ones(client, monkeypa
 def test_chat_passes_history_and_options_to_the_pipeline(client, monkeypatch):
     seen = {}
 
-    def fake(question, history=None, collection=None, top_k=None):
+    def fake(question, history=None, collection=None, top_k=None, skill=None):
         seen.update(question=question, history=history, collection=collection, top_k=top_k)
         return generate.Answer("x", refused=False)
 
@@ -114,7 +114,7 @@ def test_stream_sends_sources_then_tokens_then_done(client, monkeypatch):
 def test_stream_refusal_has_no_sources(client, monkeypatch):
     monkeypatch.setattr(generate, "search", lambda *a, **k: [hit(score=0.1)])
     events = _events(client.post("/chat/stream", json={"question": "q"}))
-    assert events[0] == ("sources", {"request_id": events[0][1]["request_id"], "citations": []})
+    assert events[0] == ("sources", {"request_id": events[0][1]["request_id"], "citations": [], "skill":None})
     assert events[-1][0] == "done" and events[-1][1]["refused"] and events[-1][1]["cited"] == []
 
 
@@ -168,7 +168,7 @@ def test_startup_warms_up_and_health_reports_it(monkeypatch):
 def _capture_collection(monkeypatch, default):
     seen = {}
 
-    def fake(question, history=None, collection=None, top_k=None):
+    def fake(question, history=None, collection=None, top_k=None,skill=None):
         seen["collection"] = collection
         return generate.Answer("x", refused=False)
 
@@ -182,7 +182,7 @@ def _capture_collection(monkeypatch, default):
     [
         ("demo-semantic", None, "demo-semantic"),  # nothing named: use the default
         ("demo-semantic", "other", "other"),  # a named collection wins
-        ("demo-semantic", "*", None),  # "*" searches every collection on purpose
+        ("demo-semantic", "*", "*"),  # "*" searches every collection on purpose
         (None, None, None),  # no default configured: every collection, as before
     ],
 )
@@ -191,3 +191,108 @@ def test_default_collection_is_used_when_the_request_names_none(client, monkeypa
     body = {"question": "q", **({"collection": requested} if requested else {})}
     client.post("/chat", json=body)
     assert seen["collection"] == expected
+
+# ---- skills -------------------------------------------------------------------------------
+
+from app.skill_select import Choice  # noqa: E402
+from app.skills import SkillRegistry  # noqa: E402
+
+
+@pytest.fixture
+def skills_dir(tmp_path, monkeypatch):
+    for name, extra in [("brief", "collection: handbook\ntop_k: 3\n"), ("deep", "")]:
+        folder = tmp_path / name
+        folder.mkdir()
+        (folder / "SKILL.md").write_text(
+            f"---\nname: {name}\ndescription: The {name} skill.\n{extra}---\nBe {name}.", encoding="utf-8"
+        )
+    (tmp_path / "broken").mkdir()
+    (tmp_path / "broken" / "SKILL.md").write_text("no frontmatter", encoding="utf-8")
+    registry = SkillRegistry(tmp_path)
+    monkeypatch.setattr(api, "get_registry", lambda: registry)
+    return registry
+
+
+def _spy(monkeypatch):
+    seen = {}
+
+    def fake(question, history=None, collection=None, top_k=None, skill=None):
+        seen.update(collection=collection, skill=skill)
+        return generate.Answer("Twenty days [a.pdf, p. 3].", False, hits=[hit()], skill=skill.name if skill else None)
+
+    monkeypatch.setattr(generate, "answer_question", fake)
+    return seen
+
+
+def test_skills_endpoint_lists_skills_and_load_errors(client, skills_dir):
+    body = client.get("/skills").json()
+    assert [s["name"] for s in body["skills"]] == ["brief", "deep"]
+    assert body["skills"][0]["top_k"] == 3
+    assert "broken/SKILL.md" in body["errors"]["broken"]
+
+
+def test_no_skill_requested_means_no_skill(client, skills_dir, monkeypatch):
+    seen = _spy(monkeypatch)
+    body = client.post("/chat", json={"question": "q"}).json()
+    assert seen["skill"] is None and body["skill"] is None and body["skill_auto"] is False
+
+
+def test_a_named_skill_is_used_and_reported(client, skills_dir, monkeypatch):
+    seen = _spy(monkeypatch)
+    body = client.post("/chat", json={"question": "q", "skill": "DEEP"}).json()
+    assert seen["skill"].name == "deep"
+    assert (body["skill"], body["skill_auto"], body["skill_score"]) == ("deep", False, None)
+
+
+def test_an_unknown_skill_is_a_422_that_lists_the_choices(client, skills_dir):
+    for path in ("/chat", "/chat/stream"):
+        r = client.post(path, json={"question": "q", "skill": "nope"})
+        assert r.status_code == 422
+        assert "Unknown skill 'nope'" in r.json()["detail"] and "brief, deep" in r.json()["detail"]
+
+
+def test_auto_picks_the_best_match_and_reports_the_score(client, skills_dir, monkeypatch):
+    seen = _spy(monkeypatch)
+    monkeypatch.setattr(api, "choose_skill", lambda question, skills: Choice(skills[0], 0.71, {"brief": 0.71}))
+    body = client.post("/chat", json={"question": "q", "skill": "auto"}).json()
+    assert seen["skill"].name == "brief"
+    assert (body["skill"], body["skill_auto"], body["skill_score"]) == ("brief", True, 0.71)
+
+
+def test_auto_with_no_good_match_uses_no_skill(client, skills_dir, monkeypatch):
+    seen = _spy(monkeypatch)
+    monkeypatch.setattr(api, "choose_skill", lambda question, skills: Choice(None, 0.2, {"brief": 0.2}))
+    body = client.post("/chat", json={"question": "q", "skill": "auto"}).json()
+    assert seen["skill"] is None and body["skill"] is None and body["skill_auto"] is False
+
+
+@pytest.mark.parametrize(
+    "requested, skill, expected",
+    [
+        (None, "brief", None),  # the skill's own collection applies (the pipeline fills it in)
+        (None, "deep", "demo-semantic"),  # no skill collection: the server default
+        ("other", "brief", "other"),  # the request's choice beats the skill
+        ("*", "brief", "*"),  # "*" beats the skill too
+    ],
+)
+def test_collection_precedence_is_request_then_skill_then_default(client, skills_dir, monkeypatch, requested, skill, expected):
+    seen = _spy(monkeypatch)
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(_env_file=None, default_collection="demo-semantic"))
+    body = {"question": "q", "skill": skill, **({"collection": requested} if requested else {})}
+    client.post("/chat", json=body)
+    assert seen["collection"] == expected
+
+
+def test_streaming_reports_the_skill_in_sources_and_done(client, skills_dir, monkeypatch):
+    monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["Twenty days [a.pdf, p. 3]."]))
+    monkeypatch.setattr(generate, "expand_hits", lambda hits: hits)
+    events = _events(client.post("/chat/stream", json={"question": "q", "skill": "brief"}))
+    sources, done = events[0][1], events[-1][1]
+    assert sources["skill"] == {"name": "brief", "auto": False, "score": None}
+    assert done["skill"] == "brief" and done["skill_auto"] is False
+
+
+def test_a_request_without_a_skill_streams_a_null_skill(client, skills_dir, monkeypatch):
+    monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["ok [a.pdf, p. 3]."]))
+    monkeypatch.setattr(generate, "expand_hits", lambda hits: hits)
+    assert _events(client.post("/chat/stream", json={"question": "q"}))[0][1]["skill"] is None

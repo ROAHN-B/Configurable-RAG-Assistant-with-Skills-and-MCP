@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiError, API_URL, getCollections, streamChat } from "@/lib/api";
+import { ApiError, API_URL, getCollections, getSkills, streamChat } from "@/lib/api";
 import { buildHistory } from "@/lib/citations";
-import type { ChatMessage, CollectionInfo } from "@/lib/types";
+import { AUTO, NO_SKILL, initialSkill, pickerHint } from "@/lib/skills";
+import type { ChatMessage, CollectionInfo, SkillInfo } from "@/lib/types";
 import { Message } from "./Message";
 
 const EXAMPLES = [
@@ -12,14 +13,15 @@ const EXAMPLES = [
   "When does BM25 fail where dense search succeeds?",
 ];
 const STORAGE_KEY = "rag.collection";
+const SKILL_KEY = "rag.skill";
 const ALL = "*"; // the API's way of saying "search every collection"
 
 let counter = 0;
 const newId = () => `m${Date.now()}-${counter++}`;
 
-function remembered(): string | null {
+function remembered(key = STORAGE_KEY): string | null {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null; // storage can be blocked; the choice just is not remembered
   }
@@ -31,6 +33,9 @@ export function Chat() {
   const [busy, setBusy] = useState(false);
   const [collections, setCollections] = useState<CollectionInfo[]>([]);
   const [collection, setCollection] = useState<string>("");
+  const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [skillErrors, setSkillErrors] = useState<Record<string, string>>({});
+  const [skill, setSkill] = useState<string>(NO_SKILL);
   const [apiProblem, setApiProblem] = useState<string | null>(null);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
@@ -57,6 +62,26 @@ export function Chat() {
     return () => controller.abort();
   }, []);
 
+  // Skills can be added or edited while the server runs, so the list is read again whenever the
+  // picker is opened as well as at start-up.
+  const loadSkills = useCallback((first: boolean, signal?: AbortSignal) => {
+    getSkills(signal)
+      .then(({ skills: list, errors }) => {
+        setSkills(list);
+        setSkillErrors(errors);
+        setSkill((current) => (first ? initialSkill(remembered(SKILL_KEY), list) : initialSkill(current, list)));
+      })
+      .catch(() => {
+        /* the collection request already reports an unreachable API */
+      });
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    loadSkills(true, controller.signal);
+    return () => controller.abort();
+  }, [loadSkills]);
+
   useEffect(() => {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
@@ -70,6 +95,15 @@ export function Chat() {
     }
   };
 
+  const chooseSkill = (value: string) => {
+    setSkill(value);
+    try {
+      localStorage.setItem(SKILL_KEY, value);
+    } catch {
+      /* not remembered */
+    }
+  };
+
   const send = useCallback(
     async (question: string, base: ChatMessage[]) => {
       const text = question.trim();
@@ -77,7 +111,7 @@ export function Chat() {
       const history = buildHistory(base);
       const botId = newId();
       const user: ChatMessage = { id: newId(), role: "user", text, status: "done", citations: [], refused: false, stopped: false };
-      const bot: ChatMessage = { id: botId, role: "assistant", text: "", status: "retrieving", citations: [], refused: false, stopped: false };
+      const bot: ChatMessage = { id: botId, role: "assistant", text: "", status: "retrieving", citations: [], refused: false, stopped: false, autoSkill: skill === AUTO };
       setMessages([...base, user, bot]);
       setBusy(true);
       const controller = new AbortController();
@@ -86,9 +120,9 @@ export function Chat() {
         setMessages((all) => all.map((m) => (m.id === botId ? { ...m, ...(typeof change === "function" ? change(m) : change) } : m)));
       try {
         await streamChat(
-          { question: text, collection: collection || undefined, history },
+          { question: text, collection: collection || undefined, skill: skill || undefined, history },
           {
-            onSources: (citations) => patch({ citations, status: "streaming" }),
+            onSources: (citations, _requestId, used) => patch({ citations, skill: used, status: "streaming" }),
             onToken: (piece) => patch((m) => ({ text: m.text + piece, status: "streaming" })),
             onDone: (done) => patch({ text: done.answer, refused: done.refused, done, status: "done" }),
           },
@@ -112,7 +146,7 @@ export function Chat() {
         abort.current = null;
       }
     },
-    [collection],
+    [collection, skill],
   );
 
   const submit = () => {
@@ -143,7 +177,31 @@ export function Chat() {
             {collections.length > 0 && <option value={ALL}>All collections</option>}
           </select>
         </label>
+        <label className="picker">
+          Skill
+          <select
+            value={skill}
+            onChange={(e) => chooseSkill(e.target.value)}
+            onFocus={() => loadSkills(false)}
+            disabled={busy}
+          >
+            <option value={NO_SKILL}>Default (no skill)</option>
+            <option value={AUTO}>Auto</option>
+            {skills.map((s) => (
+              <option key={s.name} value={s.name} title={s.description}>
+                {s.name}
+              </option>
+            ))}
+          </select>
+        </label>
       </header>
+      {pickerHint(skill, skills) && <div className="hint">{pickerHint(skill, skills)}</div>}
+      {Object.keys(skillErrors).length > 0 && (
+        <div className="banner">
+          {Object.keys(skillErrors).length} skill(s) could not be loaded:{" "}
+          {Object.values(skillErrors).join(" ")}
+        </div>
+      )}
 
       <main className="thread">
         {apiProblem && <div className="banner">{apiProblem} Start it with <code>uvicorn app.api:app</code>.</div>}

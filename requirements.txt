@@ -9,3 +9,4 @@ google-genai
 httpx
 python-dotenv
 pytest
+pyyaml

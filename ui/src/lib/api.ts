@@ -1,6 +1,6 @@
 // Calls to the RAG API (app/api.py).
 import { parseSse } from "./sse";
-import type { Citation, CollectionInfo, DoneEvent, HistoryMessage } from "./types";
+import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, SkillInfo, SkillUse } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -32,14 +32,22 @@ export async function getCollections(
   return response.json();
 }
 
+export async function getSkills(signal?: AbortSignal): Promise<{ skills: SkillInfo[]; errors: Record<string, string> }> {
+  const response = await fetch(`${API_URL}/skills`, { signal });
+  if (!response.ok) throw await failure(response);
+  return response.json();
+}
+
 export type ChatRequest = {
   question: string;
   collection?: string;
+  skill?:string;
   history: HistoryMessage[];
+
 };
 
 export type StreamHandlers = {
-  onSources: (citations: Citation[], requestId: string) => void;
+  onSources: (citations: Citation[], requestId: string,skill:SkillUse | null) => void;
   onToken: (text: string) => void;
   onDone: (done: DoneEvent) => void;
 };
@@ -70,7 +78,7 @@ export async function streamChat(
     buffer = parsed.rest;
     for (const { event, data } of parsed.events) {
       const body = data as Record<string, unknown>;
-      if (event === "sources") handlers.onSources(body.citations as Citation[], body.request_id as string);
+      if (event === "sources") handlers.onSources(body.citations as Citation[], body.request_id as string, (body.skill as SkillUse | null) ?? null);
       else if (event === "token") handlers.onToken(body.text as string);
       else if (event === "done") {
         finished = true;

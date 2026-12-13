@@ -8,6 +8,8 @@ import threading
 import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
+from dataclasses import dataclass
+
 
 import anyio
 import psycopg
@@ -23,6 +25,8 @@ from app.db import check_database, get_connection
 from app.generate import Answer
 from app.llm import LLMError
 from app.retrieval import Hit
+from app.skill_select import choose_skill
+from app.skills import Skill, get_registry
 
 logger = logging.getLogger("rag.api")
 
@@ -39,6 +43,7 @@ class ChatRequest(BaseModel):
     collection: str | None = None
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     top_k: int | None = Field(default=None, ge=1, le=20)
+    skill: str | None = None
 
 
 class Citation(BaseModel):
@@ -61,6 +66,9 @@ class ChatResponse(BaseModel):
     unverified_citations: list[str]  # labels the answer cites that were never retrieved
     timings_ms: dict[str, float]
     usage: dict[str, int]
+    skill : str | None= None
+    skill_auto: bool = False
+    skill_score: float | None= None
 
 
 def _citations(hits: list[Hit], cited: set[int]) -> list[Citation]:
@@ -80,7 +88,22 @@ def _citations(hits: list[Hit], cited: set[int]) -> list[Citation]:
     ]
 
 
-def _response(answer: Answer, request_id: str) -> ChatResponse:
+@dataclass
+class Selection:
+    """Which skill a request uses, and how it was picked."""
+
+    skill: Skill | None = None
+    auto: bool = False
+    score: float | None = None
+
+    def info(self) -> dict | None:
+        if not self.skill:
+            return None
+        return {"name": self.skill.name, "auto": self.auto, "score": self.score}
+
+
+def _response(answer: Answer, request_id: str, selection: Selection | None = None) -> ChatResponse:
+    selection = selection or Selection()
     cited = set() if answer.refused else set(generate.cited_indexes(answer.text, answer.hits))
     return ChatResponse(
         request_id=request_id,
@@ -94,16 +117,56 @@ def _response(answer: Answer, request_id: str) -> ChatResponse:
             "total": round(answer.retrieval_ms + answer.generation_ms, 1),
         },
         usage={"prompt_tokens": answer.prompt_tokens, "completion_tokens": answer.completion_tokens},
+        skill=selection.skill.name if selection.skill else None,
+        skill_auto=selection.auto and selection.skill is not None,
+        skill_score=selection.score if selection.skill else None,
     )
 
 
 def _history(request: ChatRequest) -> list[dict]:
     return [m.model_dump() for m in request.history]
 
-def _collection(request: ChatRequest) -> str | None:
-    """The collection to search: the request's, else DEFAULT_COLLECTION; "*" means all of them."""
-    chosen = request.collection or get_settings().default_collection
-    return None if chosen == "*" else chosen
+def _collection(request: ChatRequest, skill: Skill | None = None) -> str | None:
+    """The collection to search. The request's own choice wins ("*" means every collection), then the
+    skill's, then DEFAULT_COLLECTION. None lets the pipeline apply the skill's collection."""
+    if request.collection:
+        return request.collection
+    if skill and skill.collection:
+        return None
+    return get_settings().default_collection
+
+
+def _unknown_skill(name: str) -> ValueError:
+    available = ", ".join(s.name for s in get_registry().skills()) or "none"
+    return ValueError(f"Unknown skill '{name}'. Available skills: {available}.")
+
+
+def _check_skill_name(request: ChatRequest) -> None:
+    """Reject a skill name that does not exist, before any work is done."""
+    wanted = (request.skill or "").strip()
+    if wanted and wanted.lower() != "auto" and not get_registry().get(wanted):
+        raise _unknown_skill(wanted)
+
+
+def _select_skill(request: ChatRequest) -> Selection:
+    wanted = (request.skill or "").strip()
+    if not wanted:
+        return Selection()
+    registry = get_registry()
+    if wanted.lower() == "auto":
+        with tracing.span("select_skill") as step:
+            choice = choose_skill(request.question, registry.skills())
+            step.set(
+                chosen=choice.skill.name if choice.skill else None,
+                best_score=round(choice.score, 3),
+                margin = round(choice.margin, 3),
+                scores={name: round(value, 3) for name, value in choice.scores.items()},
+            )
+        return Selection(choice.skill, auto=True, score=round(choice.score, 3))
+    skill = registry.get(wanted)
+    if not skill:
+        raise _unknown_skill(wanted)
+    return Selection(skill)
 
 # ---- App set-up -----------------------------------------------------------------------
 
@@ -208,11 +271,23 @@ def health():
 @app.post("/chat", response_model=ChatResponse)
 def chat(body: ChatRequest, request: Request):
     request_id = request.state.request_id
-    with tracing.trace("POST /chat", request_id=request_id):
+    with tracing.trace("POST /chat", request_id=request_id, skill_requested=body.skill):
+        selection = _select_skill(body)
         answer = generate.answer_question(
-            body.question, history=_history(body), collection=body.collection, top_k=body.top_k
+            body.question,
+            history=_history(body),
+            collection=_collection(body, selection.skill),
+            top_k=body.top_k,
+            skill=selection.skill,
         )
-    return _response(answer, request_id)
+    return _response(answer, request_id, selection)
+
+
+@app.get("/skills")
+def skills():
+    """The skills that are loaded, and the reason for any that could not be."""
+    registry = get_registry()
+    return {"skills": [s.summary() for s in registry.skills()], "errors": registry.errors()}
 
 
 def _sse(event: str, data: dict) -> str:
@@ -223,24 +298,33 @@ def _produce(body: ChatRequest, request_id: str, out: queue.Queue, stop: threadi
     """Run the whole traced request in this one thread and put events on the queue."""
     try:
         with tracing.trace(
-            "POST /chat/stream", request_id=request_id, question=tracing.content(body.question)
+            "POST /chat/stream", request_id=request_id, question=tracing.content(body.question), skill_requested=body.skill
         ) as request_trace:
+            selection = _select_skill(body)
             for kind, payload in generate.stream_answer(
-                body.question, history=_history(body), collection=body.collection, top_k=body.top_k
+                body.question, 
+                history=_history(body), 
+                collection=body.collection, 
+                top_k=body.top_k,
+                skill=selection.skill,
             ):
                 if stop.is_set():  # the client went away
                     request_trace.set(cancelled=True)
                     return
                 if kind == "sources":
-                    out.put(("sources", {"request_id": request_id, "citations": [c.model_dump() for c in _citations(payload, set())]}))
+                    out.put(("sources", 
+                             {"request_id": request_id, 
+                              "citations": [c.model_dump() for c in _citations(payload, set())],
+                              "skill":selection.info(),
+                              }))
                 elif kind == "token":
                     out.put(("token", {"text": payload}))
                 else:
-                    final = _response(payload, request_id)
+                    final = _response(payload, request_id, selection)
                     request_trace.set(refused=final.refused, prompt_tokens=payload.prompt_tokens, completion_tokens=payload.completion_tokens)
                     cited = [c.index for c in final.citations if c.cited]
                     out.put(("done", {**final.model_dump(exclude={"citations"}), "cited": cited}))
-    except LLMError as exc:
+    except (LLMError, ValueError) as exc:
         out.put(("error", {"message": str(exc), "request_id": request_id}))
     except Exception:  # noqa: BLE001 - report to the client, keep the details in the log
         logger.exception("streaming request %s failed", request_id)
@@ -253,6 +337,7 @@ def _produce(body: ChatRequest, request_id: str, out: queue.Queue, stop: threadi
 def chat_stream(body: ChatRequest, request: Request):
     """Server-sent events: `sources`, then many `token`, then `done` (or `error`)."""
     request_id = request.state.request_id
+    _check_skill_name(body)
     out: queue.Queue = queue.Queue()
     stop = threading.Event()
     threading.Thread(target=_produce, args=(body, request_id, out, stop), daemon=True).start()

@@ -17,6 +17,9 @@ export type DoneEvent = {
   timings_ms: { retrieval: number; generation: number; total: number };
   usage: { prompt_tokens: number; completion_tokens: number };
   cited: number[];      // indexes of the blocks the answer actually cites
+  skill: string | null; // the skill that shaped the answer, if any
+  skill_auto: boolean; // it was picked automatically
+  skill_score: number | null; // how well it matched, when picked automatically
 };
 
 export type CollectionInfo = {
@@ -25,6 +28,18 @@ export type CollectionInfo = {
   chunks: number;
   last_ingested: string | null;
 };
+
+// A skill as listed by GET /skills.
+export type SkillInfo = {
+  name: string;
+  description: string;
+  collection: string | null;
+  top_k: number | null;
+  output_format: string | null;
+};
+
+// Which skill answered one question.
+export type SkillUse = { name: string; auto: boolean; score: number | null };
 
 export type HistoryMessage = { role: "user" | "assistant"; content: string };
 
@@ -37,6 +52,8 @@ export type ChatMessage = {
   status: "retrieving" | "streaming" | "done" | "error";
   citations: Citation[];
   refused: boolean;
+  skill?:SkillUse | null;
+  autoSkill?: boolean;
   stopped: boolean; // the user pressed Stop before the answer finished
   done?: DoneEvent; // present once the server finished the answer
   error?: { message: string; requestId?: string };

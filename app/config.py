@@ -55,6 +55,8 @@ class Settings(BaseSettings):
 
     # Paths and auth
     skills_dir: Path = Path("skills")
+    skill_match_threshold: float = 0.35
+    skill_match_margin: float = 0.05
     mcp_http_token: SecretStr | None = None
 
     @field_validator("refusal_threshold", mode="before")
@@ -68,6 +70,8 @@ class Settings(BaseSettings):
             raise ValueError("TOP_K must not exceed CANDIDATE_K")
         if self.chunk_min_tokens >= self.chunk_max_tokens:
             raise ValueError("CHUNK_MIN_TOKENS must be smaller than CHUNK_MAX_TOKENS")
+        if not 0 <= self.skill_match_threshold <= 1 or not 0 <= self.skill_match_margin <= 1:
+            raise ValueError("SKILL_MATCH_THRESHOLD and SKILL_MATCH_MARGIN must be between 0 and 1")
         if not 50 <= self.breakpoint_percentile <= 99:
             raise ValueError("BREAKPOINT_PERCENTILE must be between 50 and 99")
         return self
