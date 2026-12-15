@@ -5,6 +5,7 @@ import ReactMarkdown from "react-markdown";
 import { hideOpenBracket, linkCitations } from "@/lib/citations";
 import type { ChatMessage, Citation, SkillUse } from "@/lib/types";
 import { describeSkill } from  "@/lib/skills";
+import { Feedback } from "./Feedback";
 
 
 function SourceCard({
@@ -49,7 +50,7 @@ function SkillTag({ message }: { message: ChatMessage }) {
   return text ? <div className="skill-tag">{text}</div> : null;
 }
 
-export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: () => void }) {
+export function Message({ message,question, onRetry }: { message: ChatMessage; question? : string; onRetry?: () => void }) {
   const [expanded, setExpanded] = useState<Set<number>>(new Set());
   const [showOthers, setShowOthers] = useState(false);
 
@@ -97,7 +98,7 @@ export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: 
         <SkillTag message={message}/>
         <strong>Not found in the documents.</strong>
         <div className="meta">I only answer from the documents in this collection, and nothing relevant turned up.</div>
-        {message.done && <Footer message={message} />}
+        {message.done && <Footer message={message} question={question} />}
       </div>
     );
   }
@@ -182,18 +183,21 @@ export function Message({ message, onRetry }: { message: ChatMessage; onRetry?: 
           The answer cites {message.done.unverified_citations.join("; ")}, which was not among the retrieved sources.
         </div>
       )}
-      {message.done && <Footer message={message} />}
+      {message.done && <Footer message={message}  question={question}/>}
     </div>
   );
 }
 
-function Footer({ message }: { message: ChatMessage }) {
+function Footer({ message, question }: { message: ChatMessage; question?: string }) {
   const done = message.done;
   if (!done) return null;
   return (
-    <div className="meta">
-      {(done.timings_ms.total / 1000).toFixed(1)} s · {done.usage.prompt_tokens.toLocaleString()} prompt tokens ·
-      request {done.request_id}
-    </div>
+    <>
+      <div className="meta">
+        {(done.timings_ms.total / 1000).toFixed(1)} s · {done.usage.prompt_tokens.toLocaleString()} prompt tokens ·
+        request {done.request_id}
+      </div>
+      <Feedback message={message} question={question} />
+    </>
   );
 }

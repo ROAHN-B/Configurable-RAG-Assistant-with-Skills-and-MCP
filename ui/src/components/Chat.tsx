@@ -219,7 +219,12 @@ export function Chat() {
           </div>
         )}
         {messages.map((m, i) => (
-          <Message key={m.id} message={m} onRetry={m.status === "error" && !busy ? () => retry(i) : undefined} />
+          <Message
+            key={m.id}
+            message={m}
+            question={messages[i - 1]?.text}
+            onRetry={m.status === "error" && !busy ? () => retry(i) : undefined}
+          />
         ))}
         <div ref={bottom} />
       </main>

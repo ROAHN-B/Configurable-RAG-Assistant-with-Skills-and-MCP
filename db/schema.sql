@@ -35,3 +35,18 @@ CREATE INDEX IF NOT EXISTS chunks_tsv_idx ON chunks USING gin (content_tsv);
 CREATE INDEX IF NOT EXISTS chunks_collection_idx ON chunks (collection);
 CREATE INDEX IF NOT EXISTS chunks_document_idx   ON chunks (document_id);
 CREATE INDEX IF NOT EXISTS chunks_embedding_idx  ON chunks USING hnsw (embedding vector_cosine_ops);
+
+
+-- Thumbs up / down on answers (app/feedback.py creates this too, for databases that already exist).
+CREATE TABLE IF NOT EXISTS feedback (
+    id          BIGSERIAL PRIMARY KEY,
+    request_id  TEXT        NOT NULL UNIQUE,
+    rating      SMALLINT    NOT NULL CHECK (rating IN (-1, 1)),
+    comment     TEXT,
+    question    TEXT,
+    answer      TEXT,
+    collection  TEXT,
+    skill       TEXT,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
