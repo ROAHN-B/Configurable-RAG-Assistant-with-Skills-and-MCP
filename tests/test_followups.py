@@ -2,6 +2,7 @@ from app.retrieval import Hit
 from app.rewrite import Rewrite
 from eval import followups
 
+
 CASES = [{
     "id": "f1", "history": [{"role": "user", "content": "What is a cross-encoder?"}, {"role": "assistant", "content": "A scorer."}],
     "question": "Why is it slow?",
@@ -19,6 +20,7 @@ def test_rewriting_is_credited_only_when_it_helps_retrieval():
 
     result = followups.evaluate(
         CASES, retrieve, rewrite=lambda q, h: Rewrite("Why is a cross-encoder slow?", changed=True))
-    assert result.summary["raw"]["recall@1"] == 0 and result["summary"]["rewritten"]["recall@1"] == 1
-    assert result["rows"][0]["rewritten_query"] == "Why is it slow?"
+    assert result["summary"]["raw"]["recall@1"] == 0 and result["summary"]["rewritten"]["recall@1"] == 1
+    assert result["rows"][0]["rewritten_query"] == "Why is a cross-encoder slow?"
     assert result["summary"]["rewritten"]["mrr"] == 1.0
+

@@ -8,9 +8,9 @@
     },
     "rewritten": {
       "recall@1": 0.875,
-      "recall@3": 0.875,
+      "recall@3": 1.0,
       "recall@5": 1.0,
-      "mrr": 0.9
+      "mrr": 0.9166666666666666
     }
   },
   "rows": [
@@ -71,7 +71,7 @@
     {
       "id": "f04",
       "question": "What are its four steps?",
-      "rewritten_query": "What are the four steps of the Chain-of-Verification method?",
+      "rewritten_query": "What are the four steps of Chain-of-Verification?",
       "failed": false,
       "raw": {
         "rank": 1,
@@ -89,7 +89,7 @@
     {
       "id": "f05",
       "question": "How does that loop work?",
-      "rewritten_query": "How does the ReAct loop work?",
+      "rewritten_query": "How does the ReAct prompting method loop work?",
       "failed": false,
       "raw": {
         "rank": 1,
@@ -107,7 +107,7 @@
     {
       "id": "f06",
       "question": "Is that process learned or fixed?",
-      "rewritten_query": "Is the process of forward diffusion adding noise to an image learned or fixed?",
+      "rewritten_query": "Is the process of adding noise to an image during forward diffusion learned or fixed?",
       "failed": false,
       "raw": {
         "rank": 4,
@@ -116,9 +116,9 @@
         "hit@5": true
       },
       "rewritten": {
-        "rank": 5,
+        "rank": 3,
         "hit@1": false,
-        "hit@3": false,
+        "hit@3": true,
         "hit@5": true
       }
     },
