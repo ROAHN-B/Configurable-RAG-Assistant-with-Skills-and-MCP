@@ -70,6 +70,7 @@ class ChatResponse(BaseModel):
     skill : str | None= None
     skill_auto: bool = False
     skill_score: float | None= None
+    rewritten_question: str | None=None
 
 
 def _citations(hits: list[Hit], cited: set[int]) -> list[Citation]:
@@ -121,6 +122,7 @@ def _response(answer: Answer, request_id: str, selection: Selection | None = Non
         skill=selection.skill.name if selection.skill else None,
         skill_auto=selection.auto and selection.skill is not None,
         skill_score=selection.score if selection.skill else None,
+        rewritten_question=answer.rewritten_query,
     )
 
 
