@@ -1,6 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+import sys
 
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -58,6 +59,8 @@ class Settings(BaseSettings):
     skill_match_threshold: float = 0.35
     skill_match_margin: float = 0.05
     mcp_http_token: SecretStr | None = None
+    mcp_host: str = "127.0.0.1"
+    mcp_port: int = 8765
 
     @field_validator("refusal_threshold", mode="before")
     @classmethod
@@ -80,5 +83,5 @@ class Settings(BaseSettings):
 @lru_cache
 def get_settings() -> Settings:
     #Cached so the .env file is parsed once per process.
-    print("Settings are configured")
+    print("Settings are configured", file=sys.stderr)
     return Settings()
