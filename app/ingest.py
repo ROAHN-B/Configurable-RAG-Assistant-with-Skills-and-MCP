@@ -14,6 +14,8 @@ from app.embeddings import embed_texts
 from app.parsing import SUPPORTED_SUFFIXES, Block, parse_document
 
 Chunker = Callable[[list[Block]], list[Chunk]]
+Progress = Callable[[str,float],None]
+EMBED_BATCH = 32
 CHUNKERS: dict[str, Chunker] = {"fixed": chunk_fixed, "semantic": chunk_semantic}
 
 
@@ -37,14 +39,21 @@ def ingest_file(
     collection: str = "default",
     chunker: Chunker = chunk_fixed,
     force: bool = False,
+    progress: Progress | None = None,
 ) -> IngestResult:
-    """Add or refresh one file. A document is identified by (collection, file name)."""
+    """Add or refresh one file. A document is identified by (collection, file name).
+
+    `progress(stage, fraction)` is called as the work moves through reading, parsing, chunking,
+    embedding and saving (used by the upload endpoint to show a progress bar).
+    """
+    report = progress or (lambda stage, fraction: None)
     path = Path(path)
     if path.suffix.lower() not in SUPPORTED_SUFFIXES:
         raise ValueError(
             f"Unsupported file type '{path.suffix}' for {path.name}. "
             f"Supported: {', '.join(sorted(SUPPORTED_SUFFIXES))}"
         )
+    report("reading",0)
     source, digest = path.name, file_hash(path)
 
     with get_connection() as conn:
@@ -56,10 +65,18 @@ def ingest_file(
         return IngestResult(source, "skipped")
 
     # Parsing and embedding are slow, so they run before we open the write transaction.
-    chunks = chunker(parse_document(path))
+    report("parsing", 0)
+    blocks = parse_document(path)
+    report("chunking", 0)
+    chunks = chunker(blocks)
     if not chunks:
         raise ValueError(f"No extractable text found in {source}")
-    vectors = embed_texts([c.text for c in chunks])
+    texts = [c.text for c in chunks]
+    vectors: list[list[float]] = []
+    for start in range(0, len(texts), EMBED_BATCH):
+        report("embedding", start / len(texts))
+        vectors.extend(embed_texts(texts[start:start + EMBED_BATCH]))
+    report("saving", 0)
 
     with get_connection() as conn:  # one transaction: a failure leaves the old version intact
         if existing:

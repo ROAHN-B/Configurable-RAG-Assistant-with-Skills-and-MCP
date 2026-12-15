@@ -41,6 +41,8 @@ export type SkillInfo = {
 // Which skill answered one question.
 export type SkillUse = { name: string; auto: boolean; score: number | null };
 
+export type Rating = "up" | "down"
+
 export type HistoryMessage = { role: "user" | "assistant"; content: string };
 
 // One message on screen.
@@ -54,6 +56,7 @@ export type ChatMessage = {
   refused: boolean;
   skill?:SkillUse | null;
   autoSkill?: boolean;
+  collection?: string
   stopped: boolean; // the user pressed Stop before the answer finished
   done?: DoneEvent; // present once the server finished the answer
   error?: { message: string; requestId?: string };

@@ -1,6 +1,6 @@
 // Calls to the RAG API (app/api.py).
 import { parseSse } from "./sse";
-import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, SkillInfo, SkillUse } from "./types";
+import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, Rating, SkillInfo, SkillUse } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -89,4 +89,26 @@ export async function streamChat(
     }
   }
   if (!finished) throw new ApiError("The connection closed before the answer was finished.");
+}
+
+
+export type FeedbackRequest = {
+  request_id: string; // the id of the answer being rated (DoneEvent.request_id)
+  rating: Rating;
+  comment?: string;
+  question?: string;
+  answer?: string;
+  collection?: string;
+  skill?: string;
+};
+
+/** Rate an answer. Rating the same request_id again replaces the earlier rating. */
+export async function sendFeedback(body: FeedbackRequest, signal?: AbortSignal): Promise<void> {
+  const response = await fetch(`${API_URL}/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  if (!response.ok) throw await failure(response);
 }

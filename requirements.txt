@@ -11,3 +11,4 @@ python-dotenv
 pytest
 pyyaml
 mcp>=1.9,<2
+python-multipart

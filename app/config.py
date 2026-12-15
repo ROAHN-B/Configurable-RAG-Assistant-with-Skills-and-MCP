@@ -61,6 +61,8 @@ class Settings(BaseSettings):
     skill_match_threshold: float = 0.35
     skill_match_margin: float = 0.05
     mcp_http_token: SecretStr | None = None
+    api_token: SecretStr | None = None
+    max_upload_mb: int = 50
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8765
 

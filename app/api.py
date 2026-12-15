@@ -3,33 +3,61 @@ X-Request-ID response header and recorded in the request's trace.
 """
 import json
 import logging
+import hmac
+import json
+import logging
 import queue
+import re
+import shutil
+import tempfile
 import threading
 import uuid
+from pathlib import Path, PureWindowsPath
 from contextlib import asynccontextmanager
 from typing import Literal
 from dataclasses import dataclass
-from app.db import check_database, list_collections
+from app.db import check_database, list_collections, get_connection
+
 
 
 import anyio
 import psycopg
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from psycopg_pool import PoolTimeout
 
-from app import generate, tracing
+from app import generate, tracing, feedback
 from app.config import get_settings
-from app.db import check_database, get_connection
 from app.generate import Answer
 from app.llm import LLMError
 from app.retrieval import Hit
 from app.skill_select import choose_skill
 from app.skills import Skill, get_registry
+from app.ingest_jobs import get_store
+from app.parsing import SUPPORTED_SUFFIXES
 
 logger = logging.getLogger("rag.api")
+
+COLLECTION_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+
+
+def require_token(request: Request) -> None:
+    """Guard for the endpoints that change or reveal stored data. Open when API_TOKEN is unset."""
+    token = get_settings().api_token
+    if token is None or not token.get_secret_value():
+        return
+    scheme, _, supplied = request.headers.get("authorization", "").partition(" ")
+    if scheme.lower() == "bearer" and hmac.compare_digest(
+        supplied.strip().encode(), token.get_secret_value().encode()
+    ):
+        return
+    raise HTTPException(
+        status_code=401,
+        detail="Missing or wrong token: send the header 'Authorization: Bearer <API_TOKEN>'.",
+        headers={"WWW-Authenticate": "Bearer"},
+    )
 
 
 # ---- Request and response shapes ----------------------------------------------------
@@ -45,6 +73,15 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     top_k: int | None = Field(default=None, ge=1, le=20)
     skill: str | None = None
+
+class FeedbackRequest(BaseModel):
+    request_id: str = Field(min_length=1, max_length=64)  # the request_id of the answer being rated
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=2000)
+    question: str | None = Field(default=None, max_length=4000)
+    answer: str | None = Field(default=None, max_length=20000)
+    collection: str | None = Field(default=None, max_length=200)
+    skill: str | None = Field(default=None, max_length=200)
 
 
 class Citation(BaseModel):
@@ -361,3 +398,67 @@ def chat_stream(body: ChatRequest, request: Request):
 @app.get("/collections")
 def collections():
     return {"collections": list_collections()}
+
+
+
+@app.post("/feedback")
+def post_feedback(body: FeedbackRequest):
+    """Rate an answer. Rating the same request_id again replaces the earlier rating."""
+    row_id = feedback.save_feedback(**body.model_dump())
+    return {"id": row_id, "request_id": body.request_id, "rating": body.rating}
+
+
+@app.get("/feedback", dependencies=[Depends(require_token)])
+def get_feedback(limit: int = Query(50, ge=1, le=500), rating: Literal["up", "down"] | None = None):
+    """Stored ratings, newest first, with totals."""
+    return feedback.list_feedback(limit, rating)
+
+
+
+# ---- Document upload ----------------------------------------------------------------------
+
+@app.post("/ingest", status_code=202, dependencies=[Depends(require_token)])
+async def start_ingest(file: UploadFile = File(...), collection: str = Form(...), force: bool = Form(False)):
+    """Upload one document. Returns a job at once; poll GET /ingest/{id} for its progress."""
+    name = PureWindowsPath(file.filename or "").name  # drops any folder part, from either OS
+    if not name:
+        raise HTTPException(422, "The upload has no file name.")
+    suffix = Path(name).suffix.lower()
+    if suffix not in SUPPORTED_SUFFIXES:
+        raise HTTPException(
+            415, f"Unsupported file type '{suffix}'. Supported: {', '.join(sorted(SUPPORTED_SUFFIXES))}."
+        )
+    if not COLLECTION_NAME.match(collection):
+        raise HTTPException(
+            422, "Collection names use letters, digits, '-', '_' or '.', start with a letter or digit, "
+                 "and are at most 64 characters."
+        )
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    folder = Path(tempfile.mkdtemp(prefix="upload-"))
+    target, size = folder / name, 0
+    try:
+        with open(target, "wb") as out:
+            while block := await file.read(1024 * 1024):
+                size += len(block)
+                if size > limit:
+                    raise HTTPException(413, f"The file is larger than the {get_settings().max_upload_mb} MB limit.")
+                out.write(block)
+        if size == 0:
+            raise HTTPException(422, "The file is empty.")
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return get_store().submit(target, collection, force).to_dict()
+
+
+@app.get("/ingest/{job_id}", dependencies=[Depends(require_token)])
+def ingest_status(job_id: str):
+    job = get_store().get(job_id)
+    if job is None:
+        raise HTTPException(404, f"No upload with id '{job_id}'. It may be from before a server restart.")
+    return job.to_dict()
+
+
+@app.get("/ingest", dependencies=[Depends(require_token)])
+def ingest_jobs(limit: int = Query(20, ge=1, le=100)):
+    return {"jobs": [j.to_dict() for j in get_store().recent(limit)]}
