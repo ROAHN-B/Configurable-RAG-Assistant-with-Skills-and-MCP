@@ -9,6 +9,7 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import Literal
 from dataclasses import dataclass
+from app.db import check_database, list_collections
 
 
 import anyio
@@ -354,24 +355,6 @@ def chat_stream(body: ChatRequest, request: Request):
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-def list_collections() -> list[dict]:
-    with get_connection() as conn:
-        rows = conn.execute(
-            """
-            SELECT d.collection, count(*) AS documents, coalesce(sum(c.n), 0) AS chunks, max(d.ingested_at)
-            FROM documents d
-            LEFT JOIN (SELECT document_id, count(*) AS n FROM chunks GROUP BY document_id) c
-                   ON c.document_id = d.id
-            GROUP BY d.collection ORDER BY d.collection
-            """
-        ).fetchall()
-    return [
-        {"name": r[0], "documents": r[1], "chunks": int(r[2]), "last_ingested": r[3].isoformat() if r[3] else None}
-        for r in rows
-    ]
-
 
 @app.get("/collections")
 def collections():

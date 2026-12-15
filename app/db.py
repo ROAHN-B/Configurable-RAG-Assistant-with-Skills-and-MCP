@@ -63,6 +63,21 @@ def check_database() -> dict:
         "tables": [t[0] for t in tables],
     }
 
+def list_collections() -> list[dict]:
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT d.collection, count(*) AS documents, coalesce(sum(c.n), 0) AS chunks, max(d.ingested_at)
+            FROM documents d
+            LEFT JOIN (SELECT document_id, count(*) AS n FROM chunks GROUP BY document_id) c
+                   ON c.document_id = d.id
+            GROUP BY d.collection ORDER BY d.collection
+            """
+        ).fetchall()
+    return [
+        {"name": r[0], "documents": r[1], "chunks": int(r[2]), "last_ingested": r[3].isoformat() if r[3] else None}
+        for r in rows
+    ]
 
 if __name__ == "__main__":
     print(check_database())
