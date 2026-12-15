@@ -184,7 +184,7 @@ def prepare(
             prompt_tokens=rewrite.prompt_tokens, completion_tokens=rewrite.completion_tokens,
         )
     with tracing.span("retrieve", mode=settings.retrieval_mode, skill=skill_name) as step:
-        hits = search(question, collection=collection, top_k=top_k, source=source)
+        hits = search(rewrite.query, collection=collection, top_k=top_k, source=source)
         step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
     retrieval_ms = (time.perf_counter() - start) * 1000
     with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
@@ -232,8 +232,8 @@ def finish(prepared: Prepared, text: str, generation_ms: float) -> Answer:
         unverified_citations=find_unverified_citations(text, prepared.hits),
         retrieval_ms=prepared.retrieval_ms,
         generation_ms=generation_ms,
-        prompt_tokens=prepared.prompt_tokens,
-        completion_tokens=estimate_tokens(text),
+        prompt_tokens=prepared.prompt_tokens + extra["prompt_tokens"],
+        completion_tokens=estimate_tokens(text) + extra["completion_tokens"],
         skill=prepared.skill,
         rewritten_query=extra["rewritten_query"],
     )

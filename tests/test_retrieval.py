@@ -5,6 +5,7 @@ from pgvector import Vector
 
 from app import retrieval
 from app.db import check_database, close_pool, get_connection
+from app.config import Settings
 
 COLLECTION = "pytest-retrieval"  # tests only ever touch this collection
 
@@ -209,6 +210,7 @@ def test_hybrid_ranks_a_keyword_match_above_a_semantic_only_match(db):
 
 
 def test_search_uses_the_configured_mode(monkeypatch):
+    monkeypatch.setattr(retrieval, "get_settings", lambda: Settings(_env_file=None, retrieval_mode="hybrid"))
     seen = []
     monkeypatch.setitem(retrieval.SEARCH_MODES, "dense", lambda q, c, k: seen.append("dense") or [])
     monkeypatch.setitem(retrieval.SEARCH_MODES, "hybrid", lambda q, c, k: seen.append("hybrid") or [])
