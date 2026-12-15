@@ -31,7 +31,9 @@ class Settings(BaseSettings):
 
     trace_file: str | None = None
     trace_content: bool = True
-    
+
+    rewrite_queries: bool = True 
+    rewrite_history_turns: int = 3
     price_input_per_m: float = 0.0
     price_output_per_m: float = 0.0
 

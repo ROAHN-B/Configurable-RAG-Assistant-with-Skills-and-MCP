@@ -10,6 +10,7 @@ from app.context import expand_hits
 from app.llm import Message, complete, stream_chat
 from app.retrieval import Hit, search
 from app.skills import Skill, get_registry
+from app.rewrite import Rewrite, rewrite_question
 
 NOT_FOUND = "Not found in the documents."
 ALL_COLLECTIONS= "*"
@@ -39,6 +40,7 @@ class Answer:
     prompt_tokens: int = 0
     completion_tokens: int = 0
     skill: str | None = None
+    rewritten_query : str | None = None
 
 
 def source_label(hit: Hit) -> str:
@@ -149,6 +151,7 @@ class Prepared:
     retrieval_ms: float
     system : str = SYSTEM_PROMPT
     skill: str | None= None
+    rewrite: Rewrite | None= None
 
 
 def prepare(
@@ -174,6 +177,12 @@ def prepare(
     start = time.perf_counter()
     if collection == ALL_COLLECTIONS:
         collection= None
+    with tracing.span("rewrite_query") as step:
+        rewrite = rewrite_question(question, history)
+        step.set(
+            changed=rewrite.changed, failed=rewrite.failed, query=tracing.content(rewrite.query),
+            prompt_tokens=rewrite.prompt_tokens, completion_tokens=rewrite.completion_tokens,
+        )
     with tracing.span("retrieve", mode=settings.retrieval_mode, skill=skill_name) as step:
         hits = search(question, collection=collection, top_k=top_k, source=source)
         step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
@@ -182,7 +191,7 @@ def prepare(
         refuse = should_refuse(hits)
         step.set(refused=refuse)
     if refuse:
-        return Prepared(hits, True, [], 0, retrieval_ms,system,skill_name)
+        return Prepared(hits, True, [], 0, retrieval_ms,system,skill_name,rewrite)
 
     with tracing.span("expand_context") as step:
         before = sum(estimate_tokens(h.content) for h in hits)
@@ -190,7 +199,7 @@ def prepare(
         step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
     messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
     prompt_tokens = estimate_tokens(system) + sum(estimate_tokens(m["content"]) for m in messages)
-    return Prepared(hits, False, messages, prompt_tokens, retrieval_ms,system,skill_name)
+    return Prepared(hits, False, messages, prompt_tokens, retrieval_ms,system,skill_name,rewrite)
 
 
 def _generation_attrs(prepared: Prepared, text: str) -> dict:
@@ -205,9 +214,17 @@ def _generation_attrs(prepared: Prepared, text: str) -> dict:
         ),
     }
 
-
+def _rewrite_fields(prepared: Prepared) -> dict:
+    """The rewrite is a model call too, so its tokens count towards the answer's usage and cost."""
+    rewrite = prepared.rewrite
+    return {
+        "rewritten_query": rewrite.query if rewrite and rewrite.changed else None,
+        "prompt_tokens": rewrite.prompt_tokens if rewrite else 0,
+        "completion_tokens": rewrite.completion_tokens if rewrite else 0,
+    }
 def finish(prepared: Prepared, text: str, generation_ms: float) -> Answer:
     """Turn the model's reply into an Answer: detect a refusal and check the citations."""
+    extra = _rewrite_fields(prepared)
     return Answer(
         text=text,
         refused=text.lower().startswith(NOT_FOUND.lower().rstrip(".")),
@@ -218,6 +235,7 @@ def finish(prepared: Prepared, text: str, generation_ms: float) -> Answer:
         prompt_tokens=prepared.prompt_tokens,
         completion_tokens=estimate_tokens(text),
         skill=prepared.skill,
+        rewritten_query=extra["rewritten_query"],
     )
 
 
@@ -228,7 +246,7 @@ def cited_indexes(text: str, hits: list[Hit]) -> list[int]:
 
 
 def _refused_answer(prepared: Prepared) -> Answer:
-    return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms,skill=prepared.skill)
+    return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms,skill=prepared.skill, **_rewrite_fields(prepared))
 
 
 def answer_question(

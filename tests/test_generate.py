@@ -156,7 +156,7 @@ def test_answer_is_traced_with_steps_tokens_and_outcome(monkeypatch):
     with tracing.trace("test") as t:
         generate.answer_question("How many days?")
     names = [s.name for s in t.spans]
-    assert names == ["test", "answer_question", "retrieve", "refusal_gate", "expand_context", "generate"]
+    assert names == ["test", "answer_question", "rewrite_query","retrieve", "refusal_gate", "expand_context", "generate"]
     request = t.spans[1].attrs
     assert request["refused"] is False and request["prompt_tokens"] > 0 and request["hits"] == 1
     assert t.spans[-1].attrs["completion_tokens"] > 0 and "cost_usd" in t.spans[-1].attrs

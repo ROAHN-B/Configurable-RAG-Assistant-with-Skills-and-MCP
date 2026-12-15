@@ -1,0 +1,162 @@
+{
+  "summary": {
+    "raw": {
+      "recall@1": 0.625,
+      "recall@3": 0.75,
+      "recall@5": 0.875,
+      "mrr": 0.71875
+    },
+    "rewritten": {
+      "recall@1": 0.875,
+      "recall@3": 0.875,
+      "recall@5": 1.0,
+      "mrr": 0.9
+    }
+  },
+  "rows": [
+    {
+      "id": "f01",
+      "question": "Which of them checks that the answer is grounded in the context?",
+      "rewritten_query": "Which of the three dimensions of the RAG Triad checks that the answer is grounded in the context?",
+      "failed": false,
+      "raw": {
+        "rank": null,
+        "hit@1": false,
+        "hit@3": false,
+        "hit@5": false
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f02",
+      "question": "Why is it preferred over combining the raw scores?",
+      "rewritten_query": "Why is Reciprocal Rank Fusion preferred over combining the raw scores?",
+      "failed": false,
+      "raw": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f03",
+      "question": "Why is it only applied to a small set of candidates?",
+      "rewritten_query": "Why is a cross-encoder re-ranker only applied to a small set of candidates?",
+      "failed": false,
+      "raw": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f04",
+      "question": "What are its four steps?",
+      "rewritten_query": "What are the four steps of the Chain-of-Verification method?",
+      "failed": false,
+      "raw": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f05",
+      "question": "How does that loop work?",
+      "rewritten_query": "How does the ReAct loop work?",
+      "failed": false,
+      "raw": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f06",
+      "question": "Is that process learned or fixed?",
+      "rewritten_query": "Is the process of forward diffusion adding noise to an image learned or fixed?",
+      "failed": false,
+      "raw": {
+        "rank": 4,
+        "hit@1": false,
+        "hit@3": false,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 5,
+        "hit@1": false,
+        "hit@3": false,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f07",
+      "question": "What did the tribunal rule?",
+      "rewritten_query": "What did the tribunal rule in Moffatt v. Air Canada?",
+      "failed": false,
+      "raw": {
+        "rank": 2,
+        "hit@1": false,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    },
+    {
+      "id": "f08",
+      "question": "What are its four parts?",
+      "rewritten_query": "What are the four parts of Tree-of-Thoughts prompting?",
+      "failed": false,
+      "raw": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      },
+      "rewritten": {
+        "rank": 1,
+        "hit@1": true,
+        "hit@3": true,
+        "hit@5": true
+      }
+    }
+  ]
+}
