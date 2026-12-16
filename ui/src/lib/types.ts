@@ -61,3 +61,15 @@ export type ChatMessage = {
   done?: DoneEvent; // present once the server finished the answer
   error?: { message: string; requestId?: string };
 };
+
+// One upload, as returned by POST /ingest and GET /ingest/{id}.
+export type IngestJob = {
+  id: string;
+  filename: string;
+  collection: string;
+  status: "queued" | "running" | "done" | "failed";
+  stage: string; // queued, reading, parsing, chunking, embedding, saving, done or failed
+  progress: number; // 0 to 1
+  result: { status: "added" | "updated" | "skipped"; chunks: number } | null;
+  error: string | null;
+};
