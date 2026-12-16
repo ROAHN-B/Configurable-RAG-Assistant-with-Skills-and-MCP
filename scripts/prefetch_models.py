@@ -1,32 +1,33 @@
 """Download every model the app uses, so the first question or upload is not slow.
 
-Run while building the Docker image (see Dockerfile) or by hand:  python -m scripts.prefetch_models
-The embedding and reranker names come from the same settings the app reads (EMBEDDING_MODEL,
-RERANKER_MODEL, RETRIEVAL_MODE).
+Run while building the Docker image (see Dockerfile) or by hand:  python scripts/prefetch_models.py
+It reads the same environment variables as the app (EMBEDDING_MODEL, RERANKER_MODEL, RETRIEVAL_MODE)
+but imports nothing from app/ on purpose: Docker can then cache this slow step, and editing the
+app's code does not make it download 4 GB again.
 """
+import os
 import sys
 from pathlib import Path
-
-from app.config import get_settings
 
 SAMPLE_DIR = Path("corpus/tutorials")
 
 
 def prefetch_embeddings() -> str:
-    from app.embeddings import embed_query
+    name = os.environ.get("EMBEDDING_MODEL", "BAAI/bge-m3")
+    from sentence_transformers import SentenceTransformer
 
-    embed_query("warm up")
-    return get_settings().embedding_model
+    SentenceTransformer(name)
+    return name
 
 
 def prefetch_reranker() -> str | None:
-    settings = get_settings()
-    if settings.retrieval_mode != "rerank":
+    if os.environ.get("RETRIEVAL_MODE", "rerank") != "rerank":
         return None
-    from app import rerank
+    name = os.environ.get("RERANKER_MODEL", "BAAI/bge-reranker-base")
+    from sentence_transformers import CrossEncoder
 
-    rerank._load_model()
-    return settings.reranker_model
+    CrossEncoder(name, max_length=512)
+    return name
 
 
 def prefetch_parser() -> str | None:
@@ -34,9 +35,13 @@ def prefetch_parser() -> str | None:
     sample = next(iter(sorted(SAMPLE_DIR.glob("*.pdf"))), None)
     if sample is None:
         return None
-    from app.parsing import parse_document
+    from docling.datamodel.base_models import InputFormat
+    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.document_converter import DocumentConverter, PdfFormatOption
 
-    parse_document(sample)
+    options = PdfPipelineOptions()
+    options.do_formula_enrichment = True  # the same option app/parsing.py uses, so its models are fetched too
+    DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}).convert(sample)
     return f"docling (read {sample.name})"
 
 

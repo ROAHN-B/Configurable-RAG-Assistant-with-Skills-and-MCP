@@ -1,14 +1,8 @@
-from types import SimpleNamespace
-
 from scripts import prefetch_models as pm
 
 
-def _settings(mode="rerank"):
-    return SimpleNamespace(retrieval_mode=mode, reranker_model="the-reranker", embedding_model="the-embedder")
-
-
 def test_the_reranker_is_only_fetched_when_it_is_used(monkeypatch):
-    monkeypatch.setattr(pm, "get_settings", lambda: _settings("hybrid"))
+    monkeypatch.setenv("RETRIEVAL_MODE", "hybrid")
     assert pm.prefetch_reranker() is None
 
 

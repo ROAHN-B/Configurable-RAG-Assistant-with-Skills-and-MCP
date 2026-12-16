@@ -2,41 +2,59 @@
 FROM python:3.12-slim
 
 ENV PYTHONUNBUFFERED=1 \
-    PIP_NO_CACHE_DIR=1 \
+    PIP_DEFAULT_TIMEOUT=120 \
+    UV_HTTP_TIMEOUT=120 \
+    UV_HTTP_RETRIES=8 \
+    UV_LINK_MODE=copy \
     HF_HOME=/home/app/.cache/huggingface
 
-# Libraries that Docling's PDF pipeline (OpenCV) needs at run time.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends libgl1 libglib2.0-0 \
-    && rm -rf /var/lib/apt/lists/* \
-    && useradd --create-home --uid 1000 app
+# Docling uses the headless OpenCV build, which needs no graphics libraries (no libgl1: it pulls in Mesa and LLVM).
+RUN useradd --create-home --uid 1000 app
 
 WORKDIR /app
 
+# uv installs Python packages much faster than pip: it downloads in parallel and resolves in milliseconds.
+RUN pip install --no-cache-dir uv
+
 # CPU-only PyTorch first: the default wheel bundles CUDA and adds several GB. Docker caches this layer.
-RUN pip install torch --index-url https://download.pytorch.org/whl/cpu
+# The uv cache is a build cache (not part of the image), so a retry after a dropped download resumes
+# from the packages already fetched instead of starting over.
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements.txt .
-RUN pip install -r requirements.txt
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv pip install --system -r requirements.txt
+
+# Fail the build now (not at the first PDF) if OpenCV cannot load. Docling's OCR package may also download
+# models into its own folder the first time it runs, so let the app user write there.
+RUN python -c "import cv2" \
+    && (chown -R app:app "$(python -c 'import os, rapidocr; print(os.path.dirname(rapidocr.__file__))')" || true)
+
+# Download the models (about 4 GB) BEFORE the app's code is copied in: Docker caches each layer, so editing
+# the code later does not download them again. They land in HF_HOME and in the OCR package, both inside the
+# image; docker-compose.yml puts HF_HOME in a volume, which starts as a copy of what is here. Build with
+# --build-arg PREFETCH_MODELS=0 to skip this (the models then download on first use). A failed download
+# does not fail the build. The chown is in the same RUN so the 4 GB are not stored twice.
+ARG PREFETCH_MODELS=1
+ARG EMBEDDING_MODEL=BAAI/bge-m3
+ARG RERANKER_MODEL=BAAI/bge-reranker-base
+ARG RETRIEVAL_MODE=rerank
+COPY scripts/prefetch_models.py ./scripts/prefetch_models.py
+COPY --chown=app:app corpus ./corpus
+RUN mkdir -p /home/app/.cache/huggingface \
+    && if [ "$PREFETCH_MODELS" = "1" ]; then \
+         EMBEDDING_MODEL=$EMBEDDING_MODEL RERANKER_MODEL=$RERANKER_MODEL RETRIEVAL_MODE=$RETRIEVAL_MODE \
+         python scripts/prefetch_models.py || echo "Model download failed; they will download on first use."; \
+       fi \
+    && chown -R app:app /home/app
 
 COPY --chown=app:app app ./app
 COPY --chown=app:app scripts ./scripts
 COPY --chown=app:app eval ./eval
 COPY --chown=app:app skills ./skills
-COPY --chown=app:app corpus ./corpus
 COPY --chown=app:app db ./db
-
-# Models are downloaded on first use into this folder; docker-compose.yml keeps it in a volume.
-ARG PREFETCH_MODELS=1
-ARG EMBEDDING_MODEL=BAAI/bge-m3
-ARG RERANKER_MODEL=BAAI/bge-reranker-base
-ARG RETRIEVAL_MODE=rerank
-RUN mkdir -p /home/app/.cache/huggingface /app/logs \
-    && if [ "$PREFETCH_MODELS" = "1" ]; then \
-         EMBEDDING_MODEL=$EMBEDDING_MODEL RERANKER_MODEL=$RERANKER_MODEL RETRIEVAL_MODE=$RETRIEVAL_MODE \
-         python -m scripts.prefetch_models || echo "Model download failed; they will download on first use."; \
-       fi \
-    && chown -R app:app /home/app /app/logs
+RUN mkdir -p /app/logs && chown app:app /app/logs
 USER app
 
 EXPOSE 8000

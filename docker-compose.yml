@@ -1,10 +1,3 @@
-# One command for the whole app:   docker compose up --build
-#   UI  http://localhost:3000     API  http://localhost:8000/docs     MCP (optional profile)  http://localhost:8765/mcp
-# Settings come from .env (copy .env.example). The values below only fix what must differ inside Docker.
-# The first build downloads the models (about 4 GB). The "seed" service then loads the sample corpus into
-# DEFAULT_COLLECTION in the background (a few minutes on CPU); rerunning does nothing for unchanged files.
-
-# One image for the API, the MCP server and the seed job; the models it downloads at build time come from these args.
 x-backend-build: &backend-build
   context: .
   args:
@@ -34,7 +27,7 @@ services:
 
   api:
     image: rag-assistant-backend
-    build: *backend-build
+    build: *backend-build       # only api builds the image; mcp and seed reuse it
     env_file:
       - path: .env
         required: false
@@ -76,8 +69,7 @@ services:
   # Optional MCP server over Streamable HTTP:   docker compose --profile mcp up
   mcp:
     profiles: ["mcp"]
-    image: rag-assistant-backend
-    build: *backend-build
+    image: rag-assistant-backend   # no build: reuses the image api built
     command: ["python", "-m", "app.mcp_server", "--transport", "http", "--host", "0.0.0.0"]
     env_file:
       - path: .env
@@ -99,8 +91,7 @@ services:
   # Loads the sample corpus into DEFAULT_COLLECTION once the API is up, then exits. Unchanged files are skipped,
   # so it is cheap on later starts. To skip it:   docker compose up --scale seed=0
   seed:
-    image: rag-assistant-backend
-    build: *backend-build
+    image: rag-assistant-backend   # no build: reuses the image api built
     restart: "no"
     command: ["python", "-m", "app.ingest", "corpus/tutorials", "--collection", "${DEFAULT_COLLECTION:-demo-semantic}"]
     env_file:
