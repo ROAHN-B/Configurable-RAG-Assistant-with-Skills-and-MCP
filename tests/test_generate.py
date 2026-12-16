@@ -3,6 +3,7 @@ import pytest
 from app import generate
 from app.config import Settings
 from app.retrieval import Hit
+from app.rewrite import Rewrite
 
 
 def hit(source="a.pdf", page=3, score=0.8, content="Employees get 20 days."):
@@ -268,3 +269,19 @@ def test_star_means_every_collection(monkeypatch):
     seen = _capture(monkeypatch)
     generate.answer_question("q", collection="*", skill=_skill(collection="handbook"))
     assert seen["search"]["collection"] is None
+
+
+def test_streaming_announces_a_rewritten_query_before_the_sources(monkeypatch):
+    _capture(monkeypatch)
+    monkeypatch.setattr(generate, "rewrite_question", lambda q, h: Rewrite("full question", True, False, 4, 2, 1.0))
+    monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["Twenty days [a.pdf, p. 3]."]))
+    events = list(generate.stream_answer("and then?", history=[]))
+    assert [kind for kind, _ in events] == ["rewrite", "sources", "token", "answer"]
+    assert events[0][1] == "full question"
+
+
+def test_streaming_says_nothing_when_the_question_was_not_rewritten(monkeypatch):
+    _capture(monkeypatch)
+    monkeypatch.setattr(generate, "rewrite_question", lambda q, h: Rewrite(q, False, False, 0, 0, 0.0))
+    monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["Twenty days [a.pdf, p. 3]."]))
+    assert [kind for kind, _ in generate.stream_answer("q")] == ["sources", "token", "answer"]

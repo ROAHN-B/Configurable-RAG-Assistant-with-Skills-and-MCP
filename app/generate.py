@@ -292,12 +292,14 @@ def stream_answer(
 ) -> Iterator[tuple[str, object]]:
     """Like answer_question, but yields as it goes, for a chat UI.
 
-    Yields ("sources", hits) once retrieval is done, then ("token", text) for each piece the
+    Yields ("rewrite", query) first, only when a follow-up was rewritten for the search, then ("sources", hits) once retrieval is done, then ("token", text) for each piece the
     model writes, then ("answer", Answer). A refused question yields no sources and the
     refusal text as one token. Run it to the end inside one thread: spans use a context variable.
     """
     prepared = prepare(question, history, collection, top_k,skill)
-    if prepared.refused:
+    if prepared.rewrite and prepared.rewrite.changed:
+        yield "rewrite", prepared.rewrite.query
+    if prepared.refused :
         yield "sources", []
         yield "token", NOT_FOUND
         yield "answer", _refused_answer(prepared)

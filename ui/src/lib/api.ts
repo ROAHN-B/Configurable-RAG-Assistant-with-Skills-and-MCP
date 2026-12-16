@@ -51,6 +51,7 @@ export type StreamHandlers = {
   onSources: (citations: Citation[], requestId: string,skill:SkillUse | null) => void;
   onToken: (text: string) => void;
   onDone: (done: DoneEvent) => void;
+  onRewrite?: (query: string) => void;
 };
 
 /** Ask a question and report the answer as it arrives. Rejects with ApiError on failure. */
@@ -80,6 +81,7 @@ export async function streamChat(
     for (const { event, data } of parsed.events) {
       const body = data as Record<string, unknown>;
       if (event === "sources") handlers.onSources(body.citations as Citation[], body.request_id as string, (body.skill as SkillUse | null) ?? null);
+      else if (event ==="rewrite") handlers.onRewrite?.(body.query as string);
       else if (event === "token") handlers.onToken(body.text as string);
       else if (event === "done") {
         finished = true;

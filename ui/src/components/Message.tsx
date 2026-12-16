@@ -6,6 +6,7 @@ import { hideOpenBracket, linkCitations } from "@/lib/citations";
 import type { ChatMessage, Citation, SkillUse } from "@/lib/types";
 import { describeSkill } from  "@/lib/skills";
 import { Feedback } from "./Feedback";
+import {  searchedFor } from "@/lib/rewrite"
 
 
 function SourceCard({
@@ -43,6 +44,15 @@ function skillOf(message: ChatMessage): SkillUse | null {
       : null;
   }
   return message.skill ?? null;
+}
+
+function SearchedFor({ message, question }: { message: ChatMessage; question?: string }) {
+  const used = searchedFor(message, question);
+  return used ? (
+    <div className="searched-for" title="Your follow-up was rewritten into a standalone question for the search">
+      Searched for: <q>{used}</q>
+    </div>
+  ) : null;
 }
 
 function SkillTag({ message }: { message: ChatMessage }) {
@@ -96,6 +106,7 @@ export function Message({ message,question, onRetry }: { message: ChatMessage; q
     return (
       <div className="message assistant refusal">
         <SkillTag message={message}/>
+        <SearchedFor message={message} question={question}/ >
         <strong>Not found in the documents.</strong>
         <div className="meta">I only answer from the documents in this collection, and nothing relevant turned up.</div>
         {message.done && <Footer message={message} question={question} />}

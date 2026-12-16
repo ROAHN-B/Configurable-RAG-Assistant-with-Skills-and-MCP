@@ -357,6 +357,8 @@ def _produce(body: ChatRequest, request_id: str, out: queue.Queue, stop: threadi
                               "citations": [c.model_dump() for c in _citations(payload, set())],
                               "skill":selection.info(),
                               }))
+                elif kind == "rewrite":
+                    out.put(("rewrite",{"query":payload}))
                 elif kind == "token":
                     out.put(("token", {"text": payload}))
                 else:

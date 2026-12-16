@@ -20,6 +20,7 @@ export type DoneEvent = {
   skill: string | null; // the skill that shaped the answer, if any
   skill_auto: boolean; // it was picked automatically
   skill_score: number | null; // how well it matched, when picked automatically
+  rewritten_question? : string | null;
 };
 
 export type CollectionInfo = {
@@ -56,7 +57,8 @@ export type ChatMessage = {
   refused: boolean;
   skill?:SkillUse | null;
   autoSkill?: boolean;
-  collection?: string
+  collection?: string;
+  rewritten?: string;
   stopped: boolean; // the user pressed Stop before the answer finished
   done?: DoneEvent; // present once the server finished the answer
   error?: { message: string; requestId?: string };
@@ -73,3 +75,4 @@ export type IngestJob = {
   result: { status: "added" | "updated" | "skipped"; chunks: number } | null;
   error: string | null;
 };
+

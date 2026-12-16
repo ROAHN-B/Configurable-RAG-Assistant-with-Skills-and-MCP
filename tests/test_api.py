@@ -7,7 +7,7 @@ from app import api, generate
 from app.config import Settings
 from app.llm import LLMError
 from app.retrieval import Hit
-
+from app.rewrite import Rewrite
 
 def hit(source="a.pdf", page=3, score=0.8, content="Employees get 20 days.", page_end=None):
     return Hit(1, "demo", source, page, "Leave", content, score, page_end=page_end)
@@ -296,3 +296,12 @@ def test_a_request_without_a_skill_streams_a_null_skill(client, skills_dir, monk
     monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["ok [a.pdf, p. 3]."]))
     monkeypatch.setattr(generate, "expand_hits", lambda hits: hits)
     assert _events(client.post("/chat/stream", json={"question": "q"}))[0][1]["skill"] is None
+
+def test_stream_reports_the_rewritten_question_before_the_sources(client, monkeypatch):
+    monkeypatch.setattr(generate, "rewrite_question", lambda q, h: Rewrite("How long is the notice period?", True, False, 5, 3, 1.0))
+    monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["Ninety days [a.pdf, p. 3]."]))
+    history = [{"role": "user", "content": "What is the notice period?"}, {"role": "assistant", "content": "Ninety days."}]
+    events = _events(client.post("/chat/stream", json={"question": "And for managers?", "history": history}))
+    assert [e for e, _ in events] == ["rewrite", "sources", "token", "done"]
+    assert events[0][1] == {"query": "How long is the notice period?"}
+    assert events[-1][1]["rewritten_question"] == "How long is the notice period?"
