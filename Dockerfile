@@ -27,7 +27,16 @@ COPY --chown=app:app corpus ./corpus
 COPY --chown=app:app db ./db
 
 # Models are downloaded on first use into this folder; docker-compose.yml keeps it in a volume.
-RUN mkdir -p /home/app/.cache/huggingface /app/logs && chown -R app:app /home/app /app/logs
+ARG PREFETCH_MODELS=1
+ARG EMBEDDING_MODEL=BAAI/bge-m3
+ARG RERANKER_MODEL=BAAI/bge-reranker-base
+ARG RETRIEVAL_MODE=rerank
+RUN mkdir -p /home/app/.cache/huggingface /app/logs \
+    && if [ "$PREFETCH_MODELS" = "1" ]; then \
+         EMBEDDING_MODEL=$EMBEDDING_MODEL RERANKER_MODEL=$RERANKER_MODEL RETRIEVAL_MODE=$RETRIEVAL_MODE \
+         python -m scripts.prefetch_models || echo "Model download failed; they will download on first use."; \
+       fi \
+    && chown -R app:app /home/app /app/logs
 USER app
 
 EXPOSE 8000

@@ -1,6 +1,18 @@
 # One command for the whole app:   docker compose up --build
 #   UI  http://localhost:3000     API  http://localhost:8000/docs     MCP (optional profile)  http://localhost:8765/mcp
 # Settings come from .env (copy .env.example). The values below only fix what must differ inside Docker.
+# The first build downloads the models (about 4 GB). The "seed" service then loads the sample corpus into
+# DEFAULT_COLLECTION in the background (a few minutes on CPU); rerunning does nothing for unchanged files.
+
+# One image for the API, the MCP server and the seed job; the models it downloads at build time come from these args.
+x-backend-build: &backend-build
+  context: .
+  args:
+    PREFETCH_MODELS: ${PREFETCH_MODELS:-1}
+    EMBEDDING_MODEL: ${EMBEDDING_MODEL:-BAAI/bge-m3}
+    RERANKER_MODEL: ${RERANKER_MODEL:-BAAI/bge-reranker-base}
+    RETRIEVAL_MODE: ${RETRIEVAL_MODE:-rerank}
+
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -9,7 +21,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-rag}
       POSTGRES_DB: rag
     ports:
-      - "5432:5432"
+      - "${DB_PORT:-5432}:5432"   # set DB_PORT in .env if 5432 is already taken on your machine
     volumes:
       - pgdata:/var/lib/postgresql/data
       # Runs only the first time, when the data volume is empty.
@@ -21,7 +33,8 @@ services:
       retries: 10
 
   api:
-    build: .
+    image: rag-assistant-backend
+    build: *backend-build
     env_file:
       - path: .env
         required: false
@@ -33,6 +46,11 @@ services:
       TRACE_FILE: /app/logs/traces.jsonl
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    # Same check as the Dockerfile's; only the timing is stretched, because loading the models on a slow
+    # machine can take minutes and "seed" (and "docker compose up") wait for this to turn healthy.
+    healthcheck:
+      start_period: 300s
+      retries: 10
     depends_on:
       db:
         condition: service_healthy
@@ -58,7 +76,8 @@ services:
   # Optional MCP server over Streamable HTTP:   docker compose --profile mcp up
   mcp:
     profiles: ["mcp"]
-    build: .
+    image: rag-assistant-backend
+    build: *backend-build
     command: ["python", "-m", "app.mcp_server", "--transport", "http", "--host", "0.0.0.0"]
     env_file:
       - path: .env
@@ -77,11 +96,13 @@ services:
       - hf-cache:/home/app/.cache/huggingface
       - ./skills:/app/skills
 
-  # Loads the sample corpus into a collection:   docker compose --profile seed run --rm seed
+  # Loads the sample corpus into DEFAULT_COLLECTION once the API is up, then exits. Unchanged files are skipped,
+  # so it is cheap on later starts. To skip it:   docker compose up --scale seed=0
   seed:
-    profiles: ["seed"]
-    build: .
-    command: ["python", "-m", "app.ingest", "corpus/tutorials", "--collection", "demo"]
+    image: rag-assistant-backend
+    build: *backend-build
+    restart: "no"
+    command: ["python", "-m", "app.ingest", "corpus/tutorials", "--collection", "${DEFAULT_COLLECTION:-demo-semantic}"]
     env_file:
       - path: .env
         required: false
@@ -90,6 +111,8 @@ services:
     depends_on:
       db:
         condition: service_healthy
+      api:
+        condition: service_healthy   # one process at a time loads the models
     volumes:
       - hf-cache:/home/app/.cache/huggingface
 

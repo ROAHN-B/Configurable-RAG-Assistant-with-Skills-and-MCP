@@ -14,7 +14,8 @@ ARG NEXT_PUBLIC_MAX_UPLOAD_MB=50
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_PUBLIC_API_TOKEN=$NEXT_PUBLIC_API_TOKEN \
     NEXT_PUBLIC_MAX_UPLOAD_MB=$NEXT_PUBLIC_MAX_UPLOAD_MB
-RUN npm run build
+RUN npm run build \
+    && chown -R node:node /app/.next   # "next start" writes its cache there, and runs as "node"
 
 ENV NODE_ENV=production
 USER node
