@@ -6,6 +6,7 @@ import { buildHistory } from "@/lib/citations";
 import { AUTO, NO_SKILL, initialSkill, pickerHint } from "@/lib/skills";
 import type { ChatMessage, CollectionInfo, SkillInfo } from "@/lib/types";
 import { Message } from "./Message";
+import { Upload } from "./Upload";
 
 const EXAMPLES = [
   "What are the three dimensions of the RAG Triad?",
@@ -37,6 +38,7 @@ export function Chat() {
   const [skillErrors, setSkillErrors] = useState<Record<string, string>>({});
   const [skill, setSkill] = useState<string>(NO_SKILL);
   const [apiProblem, setApiProblem] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
 
@@ -86,6 +88,24 @@ export function Chat() {
     bottom.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages]);
 
+// After an upload: read the list again (the collection may be new, or its counts changed) and select it.
+const afterUpload = useCallback((name: string) => {
+  getCollections()
+    .then(({ collections: list }) => {
+      setCollections(list);
+      if (list.some((c) => c.name === name)) {
+        setCollection(name);
+        try {
+          localStorage.setItem(STORAGE_KEY, name);
+        } catch {
+          /* not remembered */
+        }
+      }
+    })
+    .catch(() => {
+      /* the upload itself worked; the list refreshes on the next page load */
+    });
+}, []);
   const choose = (name: string) => {
     setCollection(name);
     try {
@@ -166,6 +186,9 @@ export function Chat() {
     <div className="app">
       <header className="topbar">
         <h1>Documents assistant</h1>
+        <button type="button" className="secondary" onClick={() => setUploading((open) => !open)} disabled={busy || !!apiProblem}>
+            Upload
+        </button>
         <label className="picker">
           Collection
           <select value={collection} onChange={(e) => choose(e.target.value)} disabled={busy || collections.length === 0}>
@@ -195,6 +218,8 @@ export function Chat() {
           </select>
         </label>
       </header>
+      {uploading && (
+  <Upload collections={collections} current={collection} onFinished={afterUpload} onClose={() => setUploading(false)} />)}
       {pickerHint(skill, skills) && <div className="hint">{pickerHint(skill, skills)}</div>}
       {Object.keys(skillErrors).length > 0 && (
         <div className="banner">

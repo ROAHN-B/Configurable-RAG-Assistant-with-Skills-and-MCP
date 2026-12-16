@@ -1,14 +1,16 @@
 // Calls to the RAG API (app/api.py).
 import { parseSse } from "./sse";
-import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, Rating, SkillInfo, SkillUse } from "./types";
+import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, IngestJob, Rating, SkillInfo, SkillUse } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
 export class ApiError extends Error {
   requestId?: string;
-  constructor(message: string, requestId?: string) {
+  status?: number;
+  constructor(message: string, requestId?: string, status?: number) {
     super(message);
     this.requestId = requestId;
+    this.status=status;
   }
 }
 
@@ -16,11 +18,10 @@ async function failure(response: Response): Promise<ApiError> {
   const requestId = response.headers.get("X-Request-ID") ?? undefined;
   try {
     const body = await response.json();
-    // FastAPI validation errors put a list in `detail`; our own errors put a string.
     const detail = typeof body.detail === "string" ? body.detail : "The request was not valid.";
-    return new ApiError(detail, body.request_id ?? requestId);
+    return new ApiError(detail, body.request_id ?? requestId, response.status);
   } catch {
-    return new ApiError(`The server answered ${response.status}.`, requestId);
+    return new ApiError(`The server answered ${response.status}.`, requestId, response.status);
   }
 }
 
@@ -111,4 +112,30 @@ export async function sendFeedback(body: FeedbackRequest, signal?: AbortSignal):
     signal,
   });
   if (!response.ok) throw await failure(response);
+}
+
+
+const TOKEN = process.env.NEXT_PUBLIC_API_TOKEN;
+const authHeaders = (): Record<string, string> => (TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {});
+
+/** Upload one file. Resolves with the queued job; follow it with getIngestJob. */
+export async function startIngest(
+  file: File,
+  collection: string,
+  force: boolean,
+  signal?: AbortSignal,
+): Promise<IngestJob> {
+  const form = new FormData();
+  form.append("file", file);
+  form.append("collection", collection);
+  form.append("force", String(force));
+  const response = await fetch(`${API_URL}/ingest`, { method: "POST", headers: authHeaders(), body: form, signal });
+  if (!response.ok) throw await failure(response);
+  return response.json();
+}
+
+export async function getIngestJob(id: string, signal?: AbortSignal): Promise<IngestJob> {
+  const response = await fetch(`${API_URL}/ingest/${encodeURIComponent(id)}`, { headers: authHeaders(), signal });
+  if (!response.ok) throw await failure(response);
+  return response.json();
 }
