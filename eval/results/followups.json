@@ -89,7 +89,7 @@
     {
       "id": "f05",
       "question": "How does that loop work?",
-      "rewritten_query": "How does the ReAct prompting method loop work?",
+      "rewritten_query": "How does the ReAct loop work?",
       "failed": false,
       "raw": {
         "rank": 1,
@@ -107,7 +107,7 @@
     {
       "id": "f06",
       "question": "Is that process learned or fixed?",
-      "rewritten_query": "Is the process of adding noise to an image during forward diffusion learned or fixed?",
+      "rewritten_query": "Is the forward diffusion process learned or fixed?",
       "failed": false,
       "raw": {
         "rank": 4,

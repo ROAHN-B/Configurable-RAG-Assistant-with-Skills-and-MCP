@@ -234,10 +234,11 @@ def main() -> None:
     from app.generate import answer_question
 
     questions = load_questions(args.questions)
+    previous = {}
     if args.only:
         wanted = set(args.only.split(","))
         questions = [q for q in questions if q["id"] in wanted]
-        previous = {}
+        
     if args.resume:
         saved = json.loads(args.resume.read_text(encoding="utf-8"))
         previous = {r["id"]: r for r in saved["rows"]}

@@ -256,7 +256,7 @@ flowchart LR
 **Transports**
 
 - `stdio` (default): the client launches the process.
-- Streamable HTTP: `python -m app.mcp_server --transport http` listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8765`), path `/mcp`. Set `MCP_HTTP_TOKEN` to require `Authorization: Bearer <token>`; a missing or wrong token gets `401`.
+- Streamable HTTP: `python -m app.mcp_server --transport http` listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8765`), path `/mcp`. `MCP_HTTP_TOKEN` is **required** for this transport: the server refuses to start without it. Requests must send `Authorization: Bearer <token>`; a missing or wrong token gets `401`.
 
 Error messages say what to change (unknown collection, bad `top_k`, database unavailable) so an agent can fix its call and retry.
 
@@ -399,7 +399,7 @@ All configuration is environment variables (or a `.env` file). Values below are 
 | `SKILL_MATCH_THRESHOLD` / `SKILL_MATCH_MARGIN` | `0.35` / `0.05` | Auto-select skill rules |
 | `MAX_UPLOAD_MB` | `50` | Upload size limit |
 | `API_TOKEN` | *(empty)* | If set, `/ingest*` and `GET /feedback` need `Authorization: Bearer <token>`. Empty = open (local use) |
-| `MCP_HTTP_TOKEN` | *(empty)* | Bearer token for the MCP HTTP transport |
+| `MCP_HTTP_TOKEN` | *(empty)* | Bearer token for the MCP HTTP transport (required to start it; not needed for stdio) |
 | `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8765` | MCP HTTP bind address |
 | `CORS_ORIGINS` | `http://localhost:3000` | Allowed browser origins |
 | `TRACE_FILE` | *(empty)* | Also append JSON traces to this file |
@@ -535,14 +535,24 @@ python -m eval.answers --resume eval/results/answers.json --out eval/results/ans
 python -m eval.followups --collection demo-semantic
 ```
 
-### Results so far
+### Results
 
-Collection `demo-semantic`, 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`.
+Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [docs/03-testing-evaluation-report.md](docs/03-testing-evaluation-report.md).
 
-Retrieval ablation (recall@5 / MRR):
+Retrieval ablation (same semantic chunks, `--top-k 10`):
 
-| Setup | recall@5 | MRR |
-|---|---|---|
+| Setup | recall@1 | recall@3 | recall@5 | recall@10 | MRR | Retrieval p50 |
+|---|---|---|---|---|---|---|
+| Dense only | 0.46 | 0.77 | 0.77 | 0.92 | 0.667 | 113 ms |
+| Sparse only | 0.42 | 0.69 | 0.88 | 1.00 | 0.678 | 77 ms |
+| Hybrid (RRF) | 0.50 | 0.81 | 0.81 | 1.00 | 0.730 | 123 ms |
+| **Hybrid + rerank** | 0.46 | 0.85 | **0.96** | 1.00 | 0.731 | 1007 ms |
+
+Answers: refusal of unanswerable 100%, false refusals 0%, correctness 100%, faithfulness 100%, citation precision 95% and recall 98%. Full-answer latency p50 3.7 s, p95 6.7 s. First token about 2.3 s warm (target 2 s, not reliably met). Cost about $0.0006 per query.
+
+> The corpus is small (31 questions, one question is 3 points) and answers are judged by an LLM, so treat the numbers as indicative. The 1000+ page scale check is not yet done.
+
+---|---|---|
 | fixed-size chunks, dense | 0.92 | 0.833 |
 | semantic chunks, dense | 0.77 | 0.659 |
 | semantic chunks, hybrid (RRF) | 0.81 | 0.713 |
@@ -634,8 +644,9 @@ Dockerfile, docker-compose.yml
 
 ## Required documents
 
-The three mandatory project documents (design, evaluation, operations) are kept alongside this README in `docs/` once written.
+The three mandatory project documents are in `docs/`:
 
-## License
+1. [Solution Architecture and Technical Design](docs/01-solution-architecture.md)
+2. [AI Tools Utilization and Justification Report](docs/02-ai-tools-report.md)
+3. [Testing and Evaluation Report](docs/03-testing-evaluation-report.md)
 
-See [LICENSE](LICENSE).
