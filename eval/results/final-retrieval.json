@@ -4,8 +4,8 @@
     "n_unanswerable": 5,
     "mrr": 0.7307692307692307,
     "context_tokens@5": 618.0322580645161,
-    "p50_latency_ms": 977.5263000046834,
-    "p95_latency_ms": 1713.4136999957263,
+    "p50_latency_ms": 1007.4979999999414,
+    "p95_latency_ms": 1704.9807000003057,
     "recall@1": 0.46153846153846156,
     "recall@3": 0.8461538461538461,
     "recall@5": 0.9615384615384616,
@@ -39,7 +39,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9936836957931519,
-      "latency_ms": 13476.417400001083,
+      "latency_ms": 15833.50639999935,
       "context_tokens": 699,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.2-4 (0.584)",
@@ -65,7 +65,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9966037273406982,
-      "latency_ms": 1533.0134999821894,
+      "latency_ms": 1664.6577999999863,
       "context_tokens": 1005,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.2 (0.593)",
@@ -91,7 +91,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9992770552635193,
-      "latency_ms": 989.970299997367,
+      "latency_ms": 1069.7724000001472,
       "context_tokens": 762,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.4-5 (0.705)",
@@ -117,7 +117,7 @@
       "type": "numeric",
       "answerable": true,
       "top_score": 0.9904700517654419,
-      "latency_ms": 977.5263000046834,
+      "latency_ms": 1007.4979999999414,
       "context_tokens": 592,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.7-8 (0.587)",
@@ -143,7 +143,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.938861072063446,
-      "latency_ms": 1672.5628999993205,
+      "latency_ms": 1734.6419999994396,
       "context_tokens": 1106,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.4 (0.484)",
@@ -169,7 +169,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.9985311031341553,
-      "latency_ms": 1504.203199991025,
+      "latency_ms": 1636.4180999999007,
       "context_tokens": 973,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.4-5 (0.633)",
@@ -195,7 +195,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9373977780342102,
-      "latency_ms": 1608.717199997045,
+      "latency_ms": 1639.5048999993378,
       "context_tokens": 775,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.6 (0.609)",
@@ -221,7 +221,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9976824522018433,
-      "latency_ms": 866.9283999479376,
+      "latency_ms": 885.6541000004654,
       "context_tokens": 480,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.6 (0.652)",
@@ -247,7 +247,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9891470670700073,
-      "latency_ms": 950.5394999869168,
+      "latency_ms": 945.6018999999287,
       "context_tokens": 540,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.10 (0.647)",
@@ -273,7 +273,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.3524130582809448,
-      "latency_ms": 753.7347999750637,
+      "latency_ms": 735.6399999998757,
       "context_tokens": 484,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.2 (0.430)",
@@ -299,7 +299,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.9998905658721924,
-      "latency_ms": 783.1256000208668,
+      "latency_ms": 808.0952000000252,
       "context_tokens": 550,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.5 (0.683)",
@@ -325,7 +325,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.7732673287391663,
-      "latency_ms": 588.0158999934793,
+      "latency_ms": 590.3623999993215,
       "context_tokens": 196,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.5 (0.546)",
@@ -351,7 +351,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.9996311664581299,
-      "latency_ms": 941.4803999825381,
+      "latency_ms": 942.4182000002475,
       "context_tokens": 452,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.7 (0.563)",
@@ -377,7 +377,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.990079402923584,
-      "latency_ms": 587.2088000178337,
+      "latency_ms": 561.1470999992889,
       "context_tokens": 245,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.8 (0.619)",
@@ -403,7 +403,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9996730089187622,
-      "latency_ms": 731.1659000115469,
+      "latency_ms": 733.4092999999484,
       "context_tokens": 427,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.3 (0.649)",
@@ -429,7 +429,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9994868040084839,
-      "latency_ms": 973.9512000232935,
+      "latency_ms": 970.2274999999645,
       "context_tokens": 501,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.1 (0.720)",
@@ -455,7 +455,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.9031009078025818,
-      "latency_ms": 1733.3360000047833,
+      "latency_ms": 1684.1346000001067,
       "context_tokens": 716,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.1 (0.617)",
@@ -481,7 +481,7 @@
       "type": "conceptual",
       "answerable": true,
       "top_score": 0.291890949010849,
-      "latency_ms": 798.3589999494143,
+      "latency_ms": 788.6651999997412,
       "context_tokens": 405,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.4 (0.597)",
@@ -507,7 +507,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.6114808917045593,
-      "latency_ms": 1379.647699999623,
+      "latency_ms": 1361.7648999997982,
       "context_tokens": 678,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.6 (0.599)",
@@ -533,7 +533,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.9756534695625305,
-      "latency_ms": 1451.9653999595903,
+      "latency_ms": 1433.831000000282,
       "context_tokens": 719,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.7-8 (0.599)",
@@ -559,7 +559,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.6681833267211914,
-      "latency_ms": 699.66010004282,
+      "latency_ms": 688.9986000005592,
       "context_tokens": 422,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.10 (0.648)",
@@ -585,7 +585,7 @@
       "type": "factual",
       "answerable": true,
       "top_score": 0.7819174528121948,
-      "latency_ms": 1382.2829000419006,
+      "latency_ms": 1353.7030999996205,
       "context_tokens": 807,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.9-10 (0.548)",
@@ -611,7 +611,7 @@
       "type": "multi",
       "answerable": true,
       "top_score": 0.9933003187179565,
-      "latency_ms": 1275.9623000165448,
+      "latency_ms": 1255.116100000123,
       "context_tokens": 777,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.1 (0.570)",
@@ -637,7 +637,7 @@
       "type": "multi",
       "answerable": true,
       "top_score": 0.9934173822402954,
-      "latency_ms": 955.8428999735042,
+      "latency_ms": 901.8093000004228,
       "context_tokens": 462,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.2 (0.512)",
@@ -663,7 +663,7 @@
       "type": "multi",
       "answerable": true,
       "top_score": 0.9945302605628967,
-      "latency_ms": 977.5001999805681,
+      "latency_ms": 1000.3171999996994,
       "context_tokens": 688,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.10-12 (0.609)",
@@ -689,7 +689,7 @@
       "type": "multi",
       "answerable": true,
       "top_score": 0.9018033146858215,
-      "latency_ms": 942.0663000200875,
+      "latency_ms": 942.6986999997098,
       "context_tokens": 470,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.7 (0.664)",
@@ -715,7 +715,7 @@
       "type": "unanswerable",
       "answerable": false,
       "top_score": 0.002734383102506399,
-      "latency_ms": 1662.203399988357,
+      "latency_ms": 1704.9807000003057,
       "context_tokens": 699,
       "retrieved": [
         "Tutorial-6_Answers.pdf p.11 (0.398)",
@@ -735,7 +735,7 @@
       "type": "unanswerable",
       "answerable": false,
       "top_score": 0.00020127497555222362,
-      "latency_ms": 1713.4136999957263,
+      "latency_ms": 1703.3683999998175,
       "context_tokens": 650,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.4 (0.287)",
@@ -755,7 +755,7 @@
       "type": "unanswerable",
       "answerable": false,
       "top_score": 0.4123689532279968,
-      "latency_ms": 1619.9981000390835,
+      "latency_ms": 1603.200300000026,
       "context_tokens": 702,
       "retrieved": [
         "Tutorial-03-Answers.pdf p.7 (0.572)",
@@ -775,7 +775,7 @@
       "type": "unanswerable",
       "answerable": false,
       "top_score": 0.6064717173576355,
-      "latency_ms": 956.8689999869093,
+      "latency_ms": 988.8061000001471,
       "context_tokens": 613,
       "retrieved": [
         "Tutorial-04-Answers.pdf p.10-12 (0.574)",
@@ -795,7 +795,7 @@
       "type": "unanswerable",
       "answerable": false,
       "top_score": 0.02855023369193077,
-      "latency_ms": 1429.8652000143193,
+      "latency_ms": 1411.6837000001397,
       "context_tokens": 564,
       "retrieved": [
         "Tutorial-5_Answers.pdf p.8 (0.513)",
