@@ -20,11 +20,12 @@ RUN pip install --no-cache-dir uv
 # The uv cache is a build cache (not part of the image), so a retry after a dropped download resumes
 # from the packages already fetched instead of starting over.
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install --system torch --index-url https://download.pytorch.org/whl/cpu
+    uv pip install --system torch torchvision --index-url https://download.pytorch.org/whl/cpu
 
 COPY requirements.txt .
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv pip install --system -r requirements.txt
+RUN python -c "from transformers import PreTrainedModel; import torchvision; print('torch stack ok')"
 
 # Fail the build now (not at the first PDF) if OpenCV cannot load. Docling's OCR package may also download
 # models into its own folder the first time it runs, so let the app user write there.
