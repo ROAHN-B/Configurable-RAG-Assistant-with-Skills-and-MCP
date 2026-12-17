@@ -36,11 +36,12 @@ def prefetch_parser() -> str | None:
     if sample is None:
         return None
     from docling.datamodel.base_models import InputFormat
-    from docling.datamodel.pipeline_options import PdfPipelineOptions
+    from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
     from docling.document_converter import DocumentConverter, PdfFormatOption
 
     options = PdfPipelineOptions()
-    options.do_formula_enrichment = True  # the same option app/parsing.py uses, so its models are fetched too
+    options.do_formula_enrichment = True  # same options as app/parsing.py, so the same models are fetched
+    options.ocr_options = RapidOcrOptions(backend="onnxruntime")
     DocumentConverter(format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}).convert(sample)
     return f"docling (read {sample.name})"
 

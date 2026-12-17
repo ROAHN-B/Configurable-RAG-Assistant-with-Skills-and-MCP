@@ -5,7 +5,7 @@ from pathlib import Path
 from docling_core.types.doc import SectionHeaderItem, TableItem, TextItem, TitleItem
 from docling.document_converter import DocumentConverter, PdfFormatOption
 from docling.datamodel.base_models import InputFormat
-from docling.datamodel.pipeline_options import PdfPipelineOptions
+from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
 
 DOCLING_SUFFIXES = {".pdf", ".docx", ".md", ".markdown", ".html", ".htm"}
 SUPPORTED_SUFFIXES = DOCLING_SUFFIXES | {".txt"}
@@ -24,6 +24,8 @@ def _converter() -> DocumentConverter:
     # Building the converter is slow (it prepares the layout models), so do it once.
     options = PdfPipelineOptions()
     options.do_formula_enrichment = True  # recover equations as LaTeX instead of dropping them
+    # ONNX backend: the default PyTorch OCR weights fail to load on torch >= 2.6 (weights_only=True).
+    options.ocr_options = RapidOcrOptions(backend="onnxruntime")
     return DocumentConverter(
         format_options={InputFormat.PDF: PdfFormatOption(pipeline_options=options)}
     )
