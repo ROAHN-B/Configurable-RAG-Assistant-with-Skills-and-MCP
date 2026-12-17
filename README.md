@@ -646,7 +646,3 @@ Dockerfile, docker-compose.yml
 
 The three mandatory project documents are in `docs/`:
 
-1. [Solution Architecture and Technical Design](docs/01-solution-architecture.md)
-2. [AI Tools Utilization and Justification Report](docs/02-ai-tools-report.md)
-3. [Testing and Evaluation Report](docs/03-testing-evaluation-report.md)
-
