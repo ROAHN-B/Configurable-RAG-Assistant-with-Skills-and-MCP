@@ -344,7 +344,7 @@ def _produce(body: ChatRequest, request_id: str, out: queue.Queue, stop: threadi
             for kind, payload in generate.stream_answer(
                 body.question, 
                 history=_history(body), 
-                collection=body.collection, 
+                collection=_collection(body, selection.skill), 
                 top_k=body.top_k,
                 skill=selection.skill,
             ):
