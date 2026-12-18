@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from typing import Literal
 from dataclasses import dataclass
 from app.db import check_database, list_collections, get_connection
+from app import services
 
 
 
@@ -244,6 +245,7 @@ async def lifespan(app: FastAPI):
     logging.basicConfig(level=get_settings().log_level)
     await anyio.to_thread.run_sync(_warm_up, app)
     yield
+    await anyio.to_thread.run_sync(services.stop_all)
 
 
 app = FastAPI(title="Configurable RAG Assistant", version="0.1.0", lifespan=lifespan)
@@ -464,3 +466,29 @@ def ingest_status(job_id: str):
 @app.get("/ingest", dependencies=[Depends(require_token)])
 def ingest_jobs(limit: int = Query(20, ge=1, le=100)):
     return {"jobs": [j.to_dict() for j in get_store().recent(limit)]}
+
+
+# ---- MCP server and Inspector switches (sidebar) ----------------------------------------
+
+def _require_process_control() -> None:
+    if not services.enabled():
+        raise HTTPException(status_code=403, detail="Process control is off. Set PROCESS_CONTROL=1 in .env and restart the API.")
+
+
+@app.get("/services", dependencies=[Depends(require_token)])
+async def get_services():
+    """State of the MCP server and Inspector. Needs the token because the Inspector link carries its own session key."""
+    if not services.enabled():
+        return {"enabled": False, "services": []}
+    return {"enabled": True, "services": await anyio.to_thread.run_sync(services.list_services)}
+
+
+@app.post("/services/{name}/{action}", dependencies=[Depends(require_token)])
+async def control_service(name: str, action: Literal["start", "stop"]):
+    _require_process_control()
+    fn = services.start_service if action == "start" else services.stop_service
+    try:
+        return await anyio.to_thread.run_sync(fn, name)
+    except services.ServiceError as exc:
+        status = 404 if str(exc).startswith("Unknown service") else 409
+        raise HTTPException(status_code=status, detail=str(exc)) from exc
