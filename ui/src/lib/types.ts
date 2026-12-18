@@ -76,3 +76,15 @@ export type IngestJob = {
   error: string | null;
 };
 
+// One switchable process, as returned by GET /services.
+export type ServiceState = "stopped" | "starting" | "running" | "failed";
+export type ServiceInfo = {
+  name: "mcp" | "inspector";
+  label: string;
+  state: ServiceState;
+  running: boolean;
+  pid: number | null;
+  url: string | null;
+  error: string | null;
+  log: string[];
+};

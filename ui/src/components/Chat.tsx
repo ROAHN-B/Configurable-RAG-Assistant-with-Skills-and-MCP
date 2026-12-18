@@ -7,6 +7,7 @@ import { AUTO, NO_SKILL, initialSkill, pickerHint } from "@/lib/skills";
 import type { ChatMessage, CollectionInfo, SkillInfo } from "@/lib/types";
 import { Message } from "./Message";
 import { Upload } from "./Upload";
+import { Services } from "./Services"
 
 const EXAMPLES = [
   "What are the three dimensions of the RAG Triad?",
@@ -245,6 +246,7 @@ const afterUpload = useCallback((name: string) => {
             </div>
           )}
         </div>
+        <Services />
       </aside>
       {menuOpen && <div className="backdrop" onClick={toggleMenu} aria-hidden="true" />}
        <div className="main">

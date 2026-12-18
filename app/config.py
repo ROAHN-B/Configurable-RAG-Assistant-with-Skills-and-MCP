@@ -6,9 +6,11 @@ import sys
 from pydantic import SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
 
 class Settings(BaseSettings):
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+    model_config = SettingsConfigDict(env_file=PROJECT_ROOT / ".env", env_file_encoding="utf-8", extra="ignore")
 
     # Storage
     database_url: str = "postgresql://rag:rag@localhost:5432/rag" 
@@ -57,7 +59,7 @@ class Settings(BaseSettings):
     breakpoint_percentile: int = 90
 
     # Paths and auth
-    skills_dir: Path = Path("skills")
+    skills_dir: Path = PROJECT_ROOT / "skills"
     skill_match_threshold: float = 0.35
     skill_match_margin: float = 0.05
     mcp_http_token: SecretStr | None = None
@@ -65,6 +67,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = 50
     mcp_host: str = "127.0.0.1"
     mcp_port: int = 8765
+    process_control: bool = False
+    inspector_client_port: int = 6274
+    inspector_server_port: int = 6277
 
     @field_validator("refusal_threshold", mode="before")
     @classmethod

@@ -1,6 +1,6 @@
 // Calls to the RAG API (app/api.py).
 import { parseSse } from "./sse";
-import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, IngestJob, Rating, SkillInfo, SkillUse } from "./types";
+import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, IngestJob, Rating, ServiceInfo, SkillInfo, SkillUse } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -138,6 +138,21 @@ export async function startIngest(
 
 export async function getIngestJob(id: string, signal?: AbortSignal): Promise<IngestJob> {
   const response = await fetch(`${API_URL}/ingest/${encodeURIComponent(id)}`, { headers: authHeaders(), signal });
+  if (!response.ok) throw await failure(response);
+  return response.json();
+}
+
+export async function getServices(signal?: AbortSignal): Promise<{ enabled: boolean; services: ServiceInfo[] }> {
+  const response = await fetch(`${API_URL}/services`, { headers: authHeaders(), signal });
+  if (!response.ok) throw await failure(response);
+  return response.json();
+}
+
+export async function controlService(name: string, action: "start" | "stop"): Promise<ServiceInfo> {
+  const response = await fetch(`${API_URL}/services/${encodeURIComponent(name)}/${action}`, {
+    method: "POST",
+    headers: authHeaders(),
+  });
   if (!response.ok) throw await failure(response);
   return response.json();
 }
