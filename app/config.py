@@ -69,6 +69,7 @@ class Settings(BaseSettings):
     mcp_port: int = 8765
     process_control: bool = False
     inspector_client_port: int = 6274
+    inspector_host: str = "127.0.0.1"
     inspector_server_port: int = 6277
 
     @field_validator("refusal_threshold", mode="before")

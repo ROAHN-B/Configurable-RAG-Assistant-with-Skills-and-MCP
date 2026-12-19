@@ -6,3 +6,4 @@ data/
 .pytest_cache/
 parsed.json
 logs/
+corpus/

@@ -52,7 +52,32 @@ def test_starting_twice_keeps_one_process(svc):
     svc.start([sys.executable, "-c", "import time; time.sleep(30)"], env={}, url="x")
     assert svc.process.pid == pid
 
+def test_inspector_link_with_all_addresses_is_made_openable(svc):
+    code = "import time; print('   http://0.0.0.0:6274?MCP_INSPECTOR_API_TOKEN=t1', flush=True); time.sleep(30)"
+    svc.start([sys.executable, "-c", code], env={}, url=None)
+    assert wait_for(lambda: svc.snapshot()["state"] == "running")
+    assert svc.snapshot()["url"] == "http://localhost:6274?MCP_INSPECTOR_API_TOKEN=t1"
 
+def _captured_inspector_env(monkeypatch, host):
+    captured = {}
+    monkeypatch.setattr(get_settings(), "inspector_host", host)
+    monkeypatch.setattr(services.shutil, "which", lambda name: "/bin/" + name)
+    monkeypatch.setattr(services.SERVICES["inspector"], "start", lambda argv, env, url: captured.update(env=env))
+    monkeypatch.setattr(services.SERVICES["inspector"], "snapshot", lambda: {})
+    services.start_service("inspector")
+    return captured["env"]
+
+
+def test_inspector_binds_loopback_by_default(monkeypatch):
+    env = _captured_inspector_env(monkeypatch, "127.0.0.1")
+    assert env["HOST"] == "127.0.0.1" and "DANGEROUSLY_BIND_ALL_INTERFACES" not in env
+
+
+def test_inspector_all_interfaces_is_explicit(monkeypatch):
+    env = _captured_inspector_env(monkeypatch, "0.0.0.0")
+    assert env["HOST"] == "0.0.0.0" and env["DANGEROUSLY_BIND_ALL_INTERFACES"] == "true"
+
+    
 def test_mcp_needs_a_token(monkeypatch):
     monkeypatch.setattr(get_settings(), "mcp_http_token", None)
     with pytest.raises(services.ServiceError, match="MCP_HTTP_TOKEN"):
