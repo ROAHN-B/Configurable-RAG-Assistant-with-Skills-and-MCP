@@ -16,7 +16,7 @@ from pathlib import Path, PureWindowsPath
 from contextlib import asynccontextmanager
 from typing import Literal
 from dataclasses import dataclass
-from app.db import check_database, list_collections, get_connection
+from app.db import check_database, list_collections, list_documents, get_connection
 from app import services
 
 
@@ -37,6 +37,7 @@ from app.retrieval import Hit
 from app.skill_select import choose_skill
 from app.skills import Skill, get_registry
 from app.ingest_jobs import get_store
+from app import ingest as ingest_module
 from app.parsing import SUPPORTED_SUFFIXES
 
 logger = logging.getLogger("rag.api")
@@ -454,6 +455,24 @@ async def start_ingest(file: UploadFile = File(...), collection: str = Form(...)
         raise
     return get_store().submit(target, collection, force).to_dict()
 
+@app.get("/documents", dependencies=[Depends(require_token)])
+def documents(collection: str = Query(..., description="The collection to list.")):
+    """The documents stored in one collection, newest first."""
+    if not COLLECTION_NAME.match(collection):
+        raise HTTPException(422, "Invalid collection name.")
+    return {"collection": collection, "documents": list_documents(collection)}
+
+@app.delete("/documents", dependencies=[Depends(require_token)])
+def delete_document(
+    collection: str = Query(..., description="The collection the document is in."),
+    source: str = Query(..., min_length=1, description="The file name it was ingested under, e.g. handbook.pdf."),
+):
+    """Remove one document and all of its chunks. 404 if the collection has no such document."""
+    if not COLLECTION_NAME.match(collection):
+        raise HTTPException(422, "Invalid collection name.")
+    if not ingest_module.delete_document(source, collection):
+        raise HTTPException(404, f"No document '{source}' in collection '{collection}'. Use GET /collections to see what is stored.")
+    return {"deleted": True, "collection": collection, "source": source}
 
 @app.get("/ingest/{job_id}", dependencies=[Depends(require_token)])
 def ingest_status(job_id: str):

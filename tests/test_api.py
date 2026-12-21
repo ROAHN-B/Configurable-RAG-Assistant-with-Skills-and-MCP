@@ -305,3 +305,72 @@ def test_stream_reports_the_rewritten_question_before_the_sources(client, monkey
     assert [e for e, _ in events] == ["rewrite", "sources", "token", "done"]
     assert events[0][1] == {"query": "How long is the notice period?"}
     assert events[-1][1]["rewritten_question"] == "How long is the notice period?"
+
+# ---- DELETE /documents ----------------------------------------------------------------------
+
+def test_delete_document_removes_it(client, monkeypatch):
+    calls = []
+    monkeypatch.setattr(api.ingest_module, "delete_document", lambda source, collection: calls.append((source, collection)) or True)
+    r = client.delete("/documents", params={"collection": "hr", "source": "handbook.pdf"})
+    assert r.status_code == 200 and r.json() == {"deleted": True, "collection": "hr", "source": "handbook.pdf"}
+    assert calls == [("handbook.pdf", "hr")]
+
+
+def test_delete_unknown_document_is_404(client, monkeypatch):
+    monkeypatch.setattr(api.ingest_module, "delete_document", lambda source, collection: False)
+    r = client.delete("/documents", params={"collection": "hr", "source": "nope.pdf"})
+    assert r.status_code == 404 and "nope.pdf" in r.json()["detail"]
+
+
+@pytest.mark.parametrize("params", [{"collection": "hr"}, {"source": "a.pdf"}, {"collection": "bad name!", "source": "a.pdf"}])
+def test_delete_document_validates_its_arguments(client, monkeypatch, params):
+    monkeypatch.setattr(api.ingest_module, "delete_document", lambda *a: pytest.fail("deleted despite bad input"))
+    assert client.delete("/documents", params=params).status_code == 422
+
+
+def test_delete_document_needs_the_token_when_one_is_set(client, monkeypatch):
+    from pydantic import SecretStr
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(_env_file=None, api_token=SecretStr("s3cret")))
+    monkeypatch.setattr(api.ingest_module, "delete_document", lambda *a: True)
+    params = {"collection": "hr", "source": "a.pdf"}
+    assert client.delete("/documents", params=params).status_code == 401
+    assert client.delete("/documents", params=params, headers={"Authorization": "Bearer s3cret"}).status_code == 200
+
+
+# ---- /chat/stream uses DEFAULT_COLLECTION ---------------------------------------------------
+
+@pytest.mark.parametrize(
+    "default, requested, expected",
+    [
+        ("demo-semantic", None, "demo-semantic"),  # nothing named: use the default
+        ("demo-semantic", "other", "other"),       # a named collection wins
+        ("demo-semantic", "*", "*"),               # "*" searches every collection on purpose
+        (None, None, None),                        # no default configured: every collection
+    ],
+)
+def test_stream_uses_the_default_collection_when_none_is_named(client, monkeypatch, default, requested, expected):
+    seen = {}
+
+    def fake(question, history=None, collection=None, top_k=None, skill=None):
+        seen["collection"] = collection
+        return iter([("done", generate.Answer("x", refused=False))])
+
+    monkeypatch.setattr(generate, "stream_answer", fake)
+    monkeypatch.setattr(api, "get_settings", lambda: Settings(_env_file=None, default_collection=default))
+    client.post("/chat/stream", json={"question": "q", **({"collection": requested} if requested else {})})
+    assert seen["collection"] == expected
+
+# ---- GET /documents -------------------------------------------------------------------------
+
+def test_documents_lists_a_collection(client, monkeypatch):
+    rows = [{"source": "a.pdf", "ingested_at": "2026-12-20T10:00:00+00:00", "chunks": 12}]
+    seen = []
+    monkeypatch.setattr(api, "list_documents", lambda c: seen.append(c) or rows)
+    r = client.get("/documents", params={"collection": "hr"})
+    assert r.status_code == 200 and r.json() == {"collection": "hr", "documents": rows} and seen == ["hr"]
+
+
+@pytest.mark.parametrize("params", [{}, {"collection": "bad name!"}])
+def test_documents_validates_the_collection(client, monkeypatch, params):
+    monkeypatch.setattr(api, "list_documents", lambda c: pytest.fail("queried despite bad input"))
+    assert client.get("/documents", params=params).status_code == 422

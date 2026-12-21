@@ -79,6 +79,20 @@ def list_collections() -> list[dict]:
         for r in rows
     ]
 
+def list_documents(collection: str) -> list[dict]:
+    """The documents in one collection with their chunk counts, newest first."""
+    with get_connection() as conn:
+        rows = conn.execute(
+            """
+            SELECT d.source, d.ingested_at, count(c.id) AS chunks
+            FROM documents d
+            LEFT JOIN chunks c ON c.document_id = d.id
+            WHERE d.collection = %s
+            GROUP BY d.id ORDER BY d.ingested_at DESC, d.source
+            """,
+            (collection,),
+        ).fetchall()
+    return [{"source": r[0], "ingested_at": r[1].isoformat(), "chunks": int(r[2])} for r in rows]
 if __name__ == "__main__":
     print(check_database())
     close_pool()

@@ -7,6 +7,7 @@ import { AUTO, NO_SKILL, initialSkill, pickerHint } from "@/lib/skills";
 import type { ChatMessage, CollectionInfo, SkillInfo } from "@/lib/types";
 import { Message } from "./Message";
 import { Upload } from "./Upload";
+import { Documents } from "./Documents";
 import { Services } from "./Services"
 
 const EXAMPLES = [
@@ -41,6 +42,7 @@ export function Chat() {
   const [skill, setSkill] = useState<string>(NO_SKILL);
   const [apiProblem, setApiProblem] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [managing, setManaging]= useState(false);
   const [menuOpen, setMenuOpen] = useState(true);
   const abort = useRef<AbortController | null>(null);
   const bottom = useRef<HTMLDivElement | null>(null);
@@ -111,6 +113,17 @@ const afterUpload = useCallback((name: string) => {
     })
     .catch(() => {
       /* the upload itself worked; the list refreshes on the next page load */
+    });
+}, []);
+// After a deletion: read the list again; if the selected collection is gone, fall back to another one.
+const afterDelete = useCallback(() => {
+  getCollections()
+    .then(({ collections: list }) => {
+      setCollections(list);
+      setCollection((now) => (now === ALL || list.some((c) => c.name === now) ? now : (list[0]?.name ?? "")));
+    })
+    .catch(() => {
+      /* the deletion worked; the list refreshes on the next page load */
     });
 }, []);
     const toggleMenu = () => {
@@ -219,6 +232,9 @@ const afterUpload = useCallback((name: string) => {
           <button type="button" className="secondary" onClick={() => setUploading((open) => !open)} disabled={busy || !!apiProblem}>
             Upload a document
           </button>
+          <button type="button" className="secondary" onClick={() => setManaging((open) => !open)} disabled={busy || !!apiProblem}>
+              Manage documents
+          </button>
         </div>
         <div className="side-group">
           <label className="picker">
@@ -267,6 +283,9 @@ const afterUpload = useCallback((name: string) => {
         </div>
         {uploading && (
           <Upload collections={collections} current={collection} onFinished={afterUpload} onClose={() => setUploading(false)} />
+        )}
+        {managing && (
+          <Documents collections={collections} current={collection} onChanged={afterDelete} onClose={() => setManaging(false)} />
         )}
         <main className="thread">
           <div className="thread-inner">

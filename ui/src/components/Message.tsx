@@ -2,6 +2,11 @@
 
 import { useState } from "react";
 import ReactMarkdown from "react-markdown";
+import rehypeKatex from "rehype-katex";
+import remarkMath from "remark-math";
+import "katex/dist/katex.min.css";
+import "katex/contrib/mhchem";
+import { normalizeMath } from "@/lib/math";
 import { hideOpenBracket, linkCitations } from "@/lib/citations";
 import type { ChatMessage, Citation, SkillUse } from "@/lib/types";
 import { describeSkill } from  "@/lib/skills";
@@ -116,7 +121,7 @@ export function Message({ message,question, onRetry }: { message: ChatMessage; q
 
   const streaming = message.status === "streaming";
   const visible = streaming ? hideOpenBracket(message.text) : message.text;
-  const { markdown, order } = linkCitations(visible, message.citations);
+  const { markdown, order } = linkCitations(normalizeMath(visible), message.citations);
   const byIndex = new Map(message.citations.map((c) => [c.index, c]));
   const citedIndexes = [...order, ...(message.done?.cited ?? []).filter((i) => !order.includes(i))];
   const others = message.citations.filter((c) => !citedIndexes.includes(c.index));
@@ -126,6 +131,8 @@ export function Message({ message,question, onRetry }: { message: ChatMessage; q
       <SkillTag message={message}/>
       <div className="answer">
         <ReactMarkdown
+          remarkPlugins={[remarkMath]}
+          rehypePlugins={[[rehypeKatex, { throwOnError: false, strict: "ignore" }]]}
           components={{
             a({ href, children }) {
               if (href?.startsWith("#cite-")) {

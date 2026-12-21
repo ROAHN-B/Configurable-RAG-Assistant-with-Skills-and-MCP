@@ -88,3 +88,9 @@ export type ServiceInfo = {
   error: string | null;
   log: string[];
 };
+
+export type DocumentInfo = {
+  source: string;
+  ingested_at: string;
+  chunks: number;
+};
