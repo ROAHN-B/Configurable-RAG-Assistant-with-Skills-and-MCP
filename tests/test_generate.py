@@ -285,3 +285,8 @@ def test_streaming_says_nothing_when_the_question_was_not_rewritten(monkeypatch)
     monkeypatch.setattr(generate, "rewrite_question", lambda q, h: Rewrite(q, False, False, 0, 0, 0.0))
     monkeypatch.setattr(generate, "stream_chat", lambda *a, **k: iter(["Twenty days [a.pdf, p. 3]."]))
     assert [kind for kind, _ in generate.stream_answer("q")] == ["sources", "token", "answer"]
+
+def test_prompt_asks_for_latex_equations_and_keeps_the_refusal_text():
+    assert r"\text{H}_2" in generate.SYSTEM_PROMPT  # the example survived the f-string
+    assert "{" not in generate.SYSTEM_PROMPT.replace(r"\text{H}", "").replace(r"\text{O}", "").replace(r"\text{}", "")
+    assert generate.NOT_FOUND in generate.SYSTEM_PROMPT

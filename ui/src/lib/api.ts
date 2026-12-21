@@ -1,6 +1,6 @@
 // Calls to the RAG API (app/api.py).
 import { parseSse } from "./sse";
-import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, IngestJob, Rating, ServiceInfo, SkillInfo, SkillUse } from "./types";
+import type { Citation, CollectionInfo, DoneEvent, HistoryMessage, IngestJob, Rating, ServiceInfo, SkillInfo, SkillUse, DocumentInfo } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000";
 
@@ -155,4 +155,19 @@ export async function controlService(name: string, action: "start" | "stop"): Pr
   });
   if (!response.ok) throw await failure(response);
   return response.json();
+}
+
+export async function getDocuments(collection: string, signal?: AbortSignal): Promise<DocumentInfo[]> {
+  const response = await fetch(`${API_URL}/documents?collection=${encodeURIComponent(collection)}`, {
+    headers: authHeaders(),
+    signal,
+  });
+  if (!response.ok) throw await failure(response);
+  return (await response.json()).documents;
+}
+
+export async function deleteDocument(collection: string, source: string): Promise<void> {
+  const query = `collection=${encodeURIComponent(collection)}&source=${encodeURIComponent(source)}`;
+  const response = await fetch(`${API_URL}/documents?${query}`, { method: "DELETE", headers: authHeaders() });
+  if (!response.ok) throw await failure(response);
 }

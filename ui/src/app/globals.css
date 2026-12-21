@@ -237,3 +237,12 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
   .shell.collapsed .sidebar { padding-left: 18px; padding-right: 18px; visibility: hidden; }
   .backdrop { display: block; position: fixed; inset: 0; z-index: 20; background: rgba(11, 37, 64, 0.45); }
 }
+
+/* ---- Manage documents (reuses the upload panel) ---- */
+.doc-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 10px; }
+.doc-list li { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.doc-list li:last-child { border-bottom: 0; }
+.doc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.9rem; }
+.doc-list .muted { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
+.upload button.danger { border: 1px solid var(--warn-text); border-radius: 999px; padding: 5px 14px; background: transparent; color: var(--warn-text); font-weight: 600; }
+.upload button.danger:disabled { opacity: 0.5; }
