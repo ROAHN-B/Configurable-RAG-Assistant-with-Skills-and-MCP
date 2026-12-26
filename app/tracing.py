@@ -92,6 +92,19 @@ _current: contextvars.ContextVar[Trace | None] = contextvars.ContextVar("rag_tra
 def _round(value: float | None) -> float | None:
     return None if value is None else round(value, 1)
 
+def chunk_summaries(hits) -> list[dict]:
+    """The retrieved chunks and their scores, as recorded in a trace (no chunk text)."""
+
+    def score(value):
+        return None if value is None else round(float(value), 4)
+
+    return [
+        {
+            "chunk_id": h.chunk_id, "source": h.source, "page": h.page, "page_end": h.page_end,
+            "cosine": score(h.score), "rrf": score(h.fused_score), "rerank": score(h.rerank_score),
+        }
+        for h in hits
+    ]
 
 def current_trace() -> Trace | None:
     return _current.get()
