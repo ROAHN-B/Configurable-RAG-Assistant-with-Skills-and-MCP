@@ -7,3 +7,4 @@ data/
 parsed.json
 logs/
 corpus/
+eval/results/combined-result/
