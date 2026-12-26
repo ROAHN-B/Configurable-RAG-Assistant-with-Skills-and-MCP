@@ -157,7 +157,7 @@ def test_answer_is_traced_with_steps_tokens_and_outcome(monkeypatch):
     with tracing.trace("test") as t:
         generate.answer_question("How many days?")
     names = [s.name for s in t.spans]
-    assert names == ["test", "answer_question", "rewrite_query","retrieve", "refusal_gate", "expand_context", "generate"]
+    assert names == ["test", "answer_question", "rewrite_query","retrieve", "refusal_gate", "expand_context","build_prompt", "generate"]
     request = t.spans[1].attrs
     assert request["refused"] is False and request["prompt_tokens"] > 0 and request["hits"] == 1
     assert t.spans[-1].attrs["completion_tokens"] > 0 and "cost_usd" in t.spans[-1].attrs
@@ -290,3 +290,37 @@ def test_prompt_asks_for_latex_equations_and_keeps_the_refusal_text():
     assert r"\text{H}_2" in generate.SYSTEM_PROMPT  # the example survived the f-string
     assert "{" not in generate.SYSTEM_PROMPT.replace(r"\text{H}", "").replace(r"\text{O}", "").replace(r"\text{}", "")
     assert generate.NOT_FOUND in generate.SYSTEM_PROMPT
+
+def _traced_prepare(monkeypatch, trace_content):
+    from app import generate, tracing
+    from app.config import Settings
+    from app.retrieval import Hit
+    from app.rewrite import Rewrite
+
+    hit = Hit(7, "c", "a.pdf", 3, None, "Paris is the capital.", 0.81, fused_score=0.03, rerank_score=0.92)
+    emitted = []
+    monkeypatch.setattr(tracing, "_emit", emitted.append)
+    monkeypatch.setattr(generate, "get_settings", lambda: Settings(_env_file=None))
+    monkeypatch.setattr(tracing, "get_settings", lambda: Settings(_env_file=None, trace_content=trace_content))
+    monkeypatch.setattr(generate, "rewrite_question", lambda q, h: Rewrite(q, False))
+    monkeypatch.setattr(generate, "search", lambda *a, **k: [hit])
+    monkeypatch.setattr(generate, "expand_hits", lambda hits: hits)
+    with tracing.trace("answer_question"):
+        generate.prepare("What is the capital?")
+    return {s["name"]: s["attrs"] for s in emitted[0].to_dict()["spans"]}
+
+
+def test_trace_records_chunks_scores_and_prompt(monkeypatch):
+    spans = _traced_prepare(monkeypatch, True)
+    assert spans["retrieve"]["chunks"] == [
+        {"chunk_id": 7, "source": "a.pdf", "page": 3, "page_end": None, "cosine": 0.81, "rrf": 0.03, "rerank": 0.92}
+    ]
+    prompt = spans["build_prompt"]
+    assert prompt["prompt_tokens"] > 0 and "ONLY the sources" in prompt["system"]
+    assert "Paris is the capital." in prompt["messages"][-1]["content"]
+
+
+def test_trace_hides_the_prompt_text_when_content_is_off(monkeypatch):
+    spans = _traced_prepare(monkeypatch, False)
+    prompt = spans["build_prompt"]
+    assert prompt["system"].startswith("<hidden") and "Paris" not in str(prompt)

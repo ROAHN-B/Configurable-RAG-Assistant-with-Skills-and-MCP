@@ -14,6 +14,7 @@ from app.rewrite import Rewrite, rewrite_question
 
 NOT_FOUND = "Not found in the documents."
 ALL_COLLECTIONS= "*"
+PROMPT_TRACE_LIMIT = 20_000
 
 SYSTEM_PROMPT = rf"""You answer questions using ONLY the sources provided in the user's message.
 
@@ -188,7 +189,7 @@ def prepare(
         )
     with tracing.span("retrieve", mode=settings.retrieval_mode, skill=skill_name) as step:
         hits = search(rewrite.query, collection=collection, top_k=top_k, source=source)
-        step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3))
+        step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3),chunks=tracing.chunk_summaries(hits),)
     retrieval_ms = (time.perf_counter() - start) * 1000
     with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
         refuse = should_refuse(hits)
@@ -202,6 +203,13 @@ def prepare(
         step.set(blocks=len(hits), tokens_before=before, tokens_after=sum(estimate_tokens(h.content) for h in hits))
     messages = [*(history or []), {"role": "user", "content": f"Sources:\n\n{build_context(hits)}\n\nQuestion: {question}"}]
     prompt_tokens = estimate_tokens(system) + sum(estimate_tokens(m["content"]) for m in messages)
+    with tracing.span("build_prompt") as step:
+        # The exact text sent to the model. TRACE_CONTENT=false records only the lengths.
+        step.set(
+            prompt_tokens=prompt_tokens,
+            system=tracing.content(system, PROMPT_TRACE_LIMIT),
+            messages=[{"role": m["role"], "content": tracing.content(m["content"], PROMPT_TRACE_LIMIT)} for m in messages],
+        )
     return Prepared(hits, False, messages, prompt_tokens, retrieval_ms,system,skill_name,rewrite)
 
 

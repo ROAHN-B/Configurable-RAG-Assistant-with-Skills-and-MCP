@@ -152,7 +152,7 @@ def search_documents(
     _check_collection(collection)
     with tracing.trace("mcp.search_documents", collection=collection, query=tracing.content(query)) as request:
         hits = search(query, _search_collection(collection), top_k, source=source)
-        request.set(hits=len(hits))
+        request.set(hits=len(hits), chunks=tracing.chunk_summaries(hits))
     return {"query": query, "count": len(hits), "results": [_citation(h) for h in hits]}
 
 

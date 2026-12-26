@@ -4,8 +4,8 @@ A document question-answering assistant that answers **only from your own docume
 
 It can be used in three ways:
 
-1. **Chat UI** (Next.js): streaming answers, clickable citations, upload, collection and skill pickers, thumbs up/down.
-2. **HTTP API** (FastAPI): `/chat`, `/chat/stream`, `/ingest`, `/feedback`, ...
+1. **Chat UI** (Next.js): streaming answers, clickable citations, formatted equations, upload and delete of documents, collection and skill pickers, thumbs up/down.
+2. **HTTP API** (FastAPI): `/chat`, `/chat/stream`, `/ingest`, `/documents`, `/feedback`, ...
 3. **MCP server**: lets any MCP client (Claude Desktop, Cursor, MCP Inspector, ...) call `search_documents`, `ask`, `list_collections`, `list_skills`, and use skills as MCP prompts.
 
 Behaviour is changed without code, with **Skills**: folders containing a `SKILL.md` that are hot-reloaded.
@@ -157,7 +157,7 @@ Key behaviours:
 flowchart LR
     Q["Query"] --> QE["Embed query<br/>bge-m3"]
     QE --> D["Dense search<br/>pgvector HNSW<br/>cosine"]
-    Q --> S["Sparse search<br/>Postgres tsvector<br/>ts_rank (BM25-style)"]
+    Q --> S["Sparse search<br/>Postgres tsvector<br/>Okapi BM25 computed in SQL"]
     D --> RRF["Reciprocal Rank Fusion<br/>score = sum 1/(k + rank)"]
     S --> RRF
     RRF --> CAND["CANDIDATE_K<br/>candidates (10)"]
@@ -246,7 +246,7 @@ flowchart LR
 
 | Tool | Purpose | Main arguments |
 |---|---|---|
-| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` |
+| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` (`source`, `ingested_after`) |
 | `ask` | Return a finished, cited answer (or `refused: true`) | `question`, `collection`, `skill`, `top_k` |
 | `list_collections` | Collections and chunk counts | none |
 | `list_skills` | Available skills with descriptions | none |
@@ -258,7 +258,9 @@ flowchart LR
 - `stdio` (default): the client launches the process.
 - Streamable HTTP: `python -m app.mcp_server --transport http` listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8765`), path `/mcp`. `MCP_HTTP_TOKEN` is **required** for this transport: the server refuses to start without it. Requests must send `Authorization: Bearer <token>`; a missing or wrong token gets `401`.
 
-Error messages say what to change (unknown collection, bad `top_k`, database unavailable) so an agent can fix its call and retry.
+**Filters** for `search_documents`: `{"source": "handbook.pdf"}` limits the search to one file; `{"ingested_after": "2026-12-01"}` (date, `YYYY-MM-DD`) limits it to documents ingested on or after that date. They can be combined.
+
+Error messages say what to change (unknown collection, bad `top_k`, bad date, database unavailable) so an agent can fix its call and retry.
 
 ---
 
@@ -270,6 +272,9 @@ Features (Next.js 16, React 19, App Router, plain CSS):
 - Clickable `[file, p. N]` citations linked to their sources.
 - Collection selector and skill selector (`none`, `auto`, or a named skill).
 - Document upload with a live stage and progress bar.
+- **Manage documents**: pick a collection, see its files (chunk count, date) and delete one after a confirmation. Deleting the last file removes the collection.
+- **Equations**: formulas are written by the model as LaTeX and rendered with KaTeX (including chemical equations), so `2H₂ + O₂ → 2H₂O` shows as a proper equation instead of raw backslashes. Invalid LaTeX falls back to plain text.
+- Optional sidebar switches to start and stop the MCP server and the MCP Inspector from the UI. They appear only when `PROCESS_CONTROL=1` (see [Configuration](#10-configuration-reference)) and are meant for runs on the host; keep it `0` with Docker, whose image has no Node.js for the Inspector.
 - Thumbs up / down on every answer; thumbs-down opens an optional comment box; a "Comment sent" toast confirms.
 
 ### Feedback flow
@@ -309,8 +314,10 @@ cd Configurable-RAG-Assistant-with-Skills-and-MCP
 cp .env.example .env          # Windows PowerShell: Copy-Item .env.example .env
 # edit .env and set GEMINI_API_KEY=...
 
-docker compose up --build
+docker compose --profile mcp up --build
 ```
+
+That one command starts everything: `db`, `api`, `seed`, `ui` and `mcp`. Add `-d` to run in the background. (`mcp` sits behind a compose profile so that a plain `docker compose up` does not need `MCP_HTTP_TOKEN`; if you want it always on, delete the `profiles: ["mcp"]` line of the `mcp` service.)
 
 What happens:
 
@@ -318,15 +325,15 @@ What happens:
 flowchart LR
     DB["db<br/>pgvector/pg16"] -->|healthy| API["api :8000<br/>models are baked into the image"]
     API -->|healthy| SEED["seed (runs once, exits 0)<br/>ingests corpus/tutorials<br/>into demo-semantic"]
-    API --> UI["ui :3000"]
+    API --> UI["ui :3000 (UI_PORT)"]
     API -.->|"--profile mcp"| MCP["mcp :8765"]
 ```
 
-- First build downloads CPU PyTorch and the models (a few GB) and bakes them into the image, so later starts are fast and code edits do not re-download them.
-- Open **http://localhost:3000**. When `seed` has finished, the collection `demo-semantic` appears in the selector.
+- The first build downloads CPU PyTorch and the models (a few GB) and bakes them into the image. A clean build took about 12 minutes (742 s) on the development machine; later builds reuse the cached layers, so code edits are much faster and do not download the models again.
+- Open **http://localhost:3000** (or the port set in `UI_PORT`). When `seed` has finished, the collection `demo-semantic` appears in the selector. `docker compose ps` should show `db`, `api` and `ui` healthy, `mcp` running, and `seed` exited with code 0.
 - API docs: http://localhost:8000/docs
-- Start the MCP server over HTTP as well: `docker compose --profile mcp up`
-- Stop: `docker compose down` (keep data) or `docker compose down -v` (delete database and caches).
+- MCP over HTTP: `http://127.0.0.1:8765/mcp`. It needs `MCP_HTTP_TOKEN` in `.env`; without it the `mcp` container exits at start-up. A request without the token gets `401`.
+- Stop: `docker compose --profile mcp down` (keep data) or `docker compose --profile mcp down -v` (delete database and caches).
 
 Useful options (put them in `.env`):
 
@@ -334,6 +341,7 @@ Useful options (put them in `.env`):
 |---|---|
 | `PREFETCH_MODELS=0` | Skip baking models into the image (faster build; models download on first use, or mount your own cache) |
 | `DB_PORT=5433` | Change the published Postgres port if 5432 is taken |
+| `UI_PORT=4000` | Change the published UI port if 3000 is taken (add the new origin to `CORS_ORIGINS`) |
 | `LLM_PROVIDER=ollama` | Use a local Ollama instead of Gemini |
 
 > The `.env` file holds secrets and is git-ignored. Never commit it.
@@ -368,6 +376,8 @@ python -m app.retrieval "query" --mode hybrid
 python -m app.ingest --delete FILE.pdf --collection demo-semantic
 ```
 
+Run the API either with Docker or with `uvicorn`, not both: both publish port 8000, and the older one can answer requests.
+
 ---
 
 ## 10. Configuration reference
@@ -398,10 +408,12 @@ All configuration is environment variables (or a `.env` file). Values below are 
 | `SKILLS_DIR` | `skills` | Where skill folders live |
 | `SKILL_MATCH_THRESHOLD` / `SKILL_MATCH_MARGIN` | `0.35` / `0.05` | Auto-select skill rules |
 | `MAX_UPLOAD_MB` | `50` | Upload size limit |
-| `API_TOKEN` | *(empty)* | If set, `/ingest*` and `GET /feedback` need `Authorization: Bearer <token>`. Empty = open (local use) |
+| `API_TOKEN` | *(empty)* | If set, `/ingest*`, `/documents`, `/services*` and `GET /feedback` need `Authorization: Bearer <token>`. Empty = open (local use) |
 | `MCP_HTTP_TOKEN` | *(empty)* | Bearer token for the MCP HTTP transport (required to start it; not needed for stdio) |
 | `MCP_HOST` / `MCP_PORT` | `127.0.0.1` / `8765` | MCP HTTP bind address |
 | `CORS_ORIGINS` | `http://localhost:3000` | Allowed browser origins |
+| `PROCESS_CONTROL` | `0` | Set to `1` (host runs only, never Docker) to let the UI start and stop the MCP server and the Inspector. Needs `API_TOKEN` if the API is reachable by others |
+| `NEXT_PUBLIC_API_TOKEN` | *(empty)* | UI build setting: the token the browser sends to the guarded endpoints (see Known limits) |
 | `TRACE_FILE` | *(empty)* | Also append JSON traces to this file |
 | `PUBLIC_API_URL` | `http://localhost:8000` | API URL used by the UI |
 
@@ -423,6 +435,9 @@ Switching LLM provider needs no code change: set `LLM_PROVIDER=ollama` and resta
 | POST | `/ingest` | Upload a file; returns `202` and a job (token-guarded) |
 | GET | `/ingest/{job_id}` | Job stage, progress, result (token-guarded) |
 | GET | `/ingest` | Recent jobs (token-guarded) |
+| GET | `/documents?collection=` | Documents stored in a collection with chunk counts (token-guarded) |
+| DELETE | `/documents?collection=&source=` | Remove one document and its chunks; `404` if it does not exist (token-guarded) |
+| GET | `/services`, POST `/services/{name}/{start\|stop}` | Start or stop the MCP server and Inspector. Only when `PROCESS_CONTROL=1` (token-guarded) |
 
 Chat request:
 
@@ -436,7 +451,7 @@ Chat request:
 }
 ```
 
-`skill`: omit for none, `"auto"` to let the server choose, or a skill name. `collection: "*"` searches all collections.
+`skill`: omit for none, `"auto"` to let the server choose, or a skill name. `collection: "*"` searches all collections. When no collection is given (in `/chat` and `/chat/stream`), the skill's collection or `DEFAULT_COLLECTION` is used.
 
 ---
 
@@ -491,7 +506,9 @@ npx @modelcontextprotocol/inspector python -m app.mcp_server
 
 Open the printed URL, then try **Tools → list_collections**, **ask**, and **Prompts → executive-summary**.
 
-> Verification status: unit tests cover the tools and the server; end-to-end verification in two real clients (Inspector, Claude Desktop) is recorded in the project notes.
+> **Inspector and HTTP:** for the Streamable HTTP transport, the client must send `Authorization: Bearer <token>`. In the classic Inspector (`npx @modelcontextprotocol/inspector@0.16`) add it under *Custom Headers*.
+>
+> Verification: unit tests cover the tools and the server. The server was also checked in two real clients, MCP Inspector and Claude Desktop; screenshots are in [docs/mcp-verification](docs/mcp-verification).
 
 ### Using the companion skill
 
@@ -537,7 +554,7 @@ python -m eval.followups --collection demo-semantic
 
 ### Results
 
-Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [docs/03-testing-evaluation-report.md](docs/03-testing-evaluation-report.md).
+Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [docs/Testing and Evaluation Report.pdf](<docs/Testing and Evaluation Report.pdf>).
 
 Retrieval ablation (same semantic chunks, `--top-k 10`):
 
@@ -550,19 +567,21 @@ Retrieval ablation (same semantic chunks, `--top-k 10`):
 
 Answers: refusal of unanswerable 100%, false refusals 0%, correctness 100%, faithfulness 100%, citation precision 95% and recall 98%. Full-answer latency p50 3.7 s, p95 6.7 s. First token about 2.3 s warm (target 2 s, not reliably met). Cost about $0.0006 per query.
 
-> The corpus is small (31 questions, one question is 3 points) and answers are judged by an LLM, so treat the numbers as indicative. The 1000+ page scale check is not yet done.
+> The corpus is small (31 questions, one question is 3 points) and answers are judged by an LLM, so treat the numbers as indicative.
 
----|---|---|
-| fixed-size chunks, dense | 0.92 | 0.833 |
-| semantic chunks, dense | 0.77 | 0.659 |
-| semantic chunks, hybrid (RRF) | 0.81 | 0.713 |
-| semantic chunks, hybrid + rerank (10 candidates) | **0.96** | 0.731 |
+### Scale test (1,332 pages)
 
-Hybrid + rerank, recall@1 / @3 / @5 / @10 = 0.46 / 0.85 / 0.96 / 1.00.
+The PostgreSQL 8.0 manual (1,332 pages) was ingested on CPU with the same pipeline, giving 3,324 chunks.
 
-Answer quality: refusal of unanswerable questions 100%, false refusals 0%, correctness 100%, faithfulness 100%, citation precision 95%, citation recall 96%. Latency p50 about 3.5 s.
+| Measure | Result |
+|---|---|
+| Ingest speed | about 13 pages per minute (measured on a 100-page slice; full run estimated at 85 to 100 minutes) |
+| Retrieval done (`sources` event) | median 2.1 s (9.3 s for the first request after start-up) |
+| First token (warm) | median 3.8 s, above the 2 s target |
+| Total time | p50 4.2 s; warm range 3.4 to 8.1 s; p95 12.4 s including the cold request |
+| Out-of-scope questions refused | 2 of 2 |
 
-> These are measurements from development runs on a small corpus. The final numbers (full ablation, cost per query, p50/p95 on the final pipeline and a 1000+ page corpus) are re-run before the review.
+Retrieval scales well: a corpus about 30 times larger adds roughly 0.5 to 1 s. Table extraction drops cells in some complex tables, so facts that appear only there can be missed. Reproduce with `python scripts/scale_check.py <collection>`.
 
 ---
 
@@ -576,13 +595,21 @@ When an answer is wrong, the trace plus `--show-context` (the exact sources give
 
 ---
 
+Run the whole evaluation (ablation and answer metrics) with one command: `python -m eval.all --collection demo-semantic`. Results are written to `eval/results/latest/`.
+
+Traces record each retrieved chunk with its scores, the prompt sent to the model and token counts. The prompt contains document text; set `TRACE_CONTENT=false` to record only lengths.
+
+---
 ## 15. Known limits
 
+- **First token is above the 2 s target** on the large corpus (median 3.8 s warm); on the small corpus the warm median is about 2.3 s.
 - **Docling parsing is slow on CPU** (about 1.5 minutes for a short tutorial PDF). Large documents take correspondingly long; a GPU or a lighter parser would help.
 - **Ingest jobs are in memory and handled by one worker**: they are lost if the API restarts, and uploads are processed one at a time. For the same reason the API runs a single worker process.
-- **Filters are limited to `source`** (file name).
-- **`API_TOKEN` is open when empty.** Do not expose the API publicly without setting it. A token placed in the browser bundle is not secret; a server-side proxy would be needed for a public deployment.
+- **Filters** are `source` (file name) and `ingested_after` (date). There are no other metadata filters.
+- **Deleting a document is permanent.** The UI asks for confirmation; the file can be uploaded again.
+- **`API_TOKEN` is open when empty.** Do not expose the API publicly without setting it. `NEXT_PUBLIC_API_TOKEN` is compiled into the browser bundle, so anyone who can open the UI can read it: this is acceptable for a local demo only. A server-side proxy would be needed for a public deployment.
 - **Refusal threshold is tuned on a small question set** and may need re-tuning for other corpora (`python -m eval.run` prints the threshold analysis).
+- **Formulas depend on the model.** The prompt asks for LaTeX between `$...$`, but an occasional equation may still come out as plain text.
 - Answers from the free Gemini tier are subject to rate limits (the evaluation paces its calls).
 - Retrieval is English-tuned (`english` full-text configuration); bge-m3 itself is multilingual.
 
@@ -600,7 +627,7 @@ app/
   embeddings.py       bge-m3 embedding wrapper
   ingest.py           Ingestion pipeline and CLI
   ingest_jobs.py      Background upload jobs with progress
-  db.py               Connection pool, collection listing
+  db.py               Connection pool, collection and document listing
   retrieval.py        dense, sparse, hybrid (RRF)
   rerank.py           Cross-encoder reranking
   context.py          Neighbour expansion and context blocks
@@ -610,16 +637,17 @@ app/
   llm.py              Gemini and Ollama providers
   generate.py         Grounded generation, refusal, citations
   feedback.py         Thumbs up/down storage
+  services.py         Optional start/stop of the MCP server and Inspector (PROCESS_CONTROL)
   tracing.py          JSON traces
   config.py           Settings from environment
 skills/               The three shipped skills
 companion-skill/      SKILL.md package for external agents
 db/schema.sql         Tables and indexes
 eval/                 Evaluation harness, question sets, results
-scripts/              prefetch_models.py (Docker build), show_parsed.py
+scripts/              prefetch_models.py (Docker build), show_parsed.py, first_token.py, scale_check.py
 corpus/tutorials/     Sample documents used by the seed job
 tests/                Backend unit and API tests
-ui/                   Next.js chat UI
+ui/                   Next.js chat UI (Chat, Upload, Documents, Message with KaTeX)
 Dockerfile, docker-compose.yml
 ```
 
@@ -644,5 +672,10 @@ Dockerfile, docker-compose.yml
 
 ## Required documents
 
-The three mandatory project documents are in `docs/`:
+The project documents are in `docs/`:
 
+- `Design Document Configurable RAG Assistant with Skills and MCP.pdf`: architecture and design decisions
+- `AI Tools Utilization and Justification Report.pdf`: where AI tools were used and why
+- `Testing and Evaluation Report.pdf`: test strategy, evaluation method and results
+- `API and MCP Documentation.pdf`: every endpoint and MCP tool, with examples
+- `mcp-verification/`: screenshots of the MCP server working in two clients
