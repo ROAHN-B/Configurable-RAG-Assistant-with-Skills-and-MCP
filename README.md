@@ -246,7 +246,7 @@ flowchart LR
 
 | Tool | Purpose | Main arguments |
 |---|---|---|
-| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` (`source`, `ingested_after`) |
+| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` (`source`) |
 | `ask` | Return a finished, cited answer (or `refused: true`) | `question`, `collection`, `skill`, `top_k` |
 | `list_collections` | Collections and chunk counts | none |
 | `list_skills` | Available skills with descriptions | none |
@@ -258,9 +258,9 @@ flowchart LR
 - `stdio` (default): the client launches the process.
 - Streamable HTTP: `python -m app.mcp_server --transport http` listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8765`), path `/mcp`. `MCP_HTTP_TOKEN` is **required** for this transport: the server refuses to start without it. Requests must send `Authorization: Bearer <token>`; a missing or wrong token gets `401`.
 
-**Filters** for `search_documents`: `{"source": "handbook.pdf"}` limits the search to one file; `{"ingested_after": "2026-12-01"}` (date, `YYYY-MM-DD`) limits it to documents ingested on or after that date. They can be combined.
+**Filters** for `search_documents`: `{"source": "handbook.pdf"}` limits the search to one file. Only `source` is supported; any other key returns an error that names the supported filter.
 
-Error messages say what to change (unknown collection, bad `top_k`, bad date, database unavailable) so an agent can fix its call and retry.
+Error messages say what to change (unknown collection, bad `top_k`, database unavailable) so an agent can fix its call and retry.
 
 ---
 
@@ -554,7 +554,7 @@ python -m eval.followups --collection demo-semantic
 
 ### Results
 
-Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [docs/Testing and Evaluation Report.pdf](<docs/Testing and Evaluation Report.pdf>).
+Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [the Testing and Evaluation Report](<docs/Documents(version-2)/Testing and Evaluation Report(version-2).pdf>).
 
 Retrieval ablation (same semantic chunks, `--top-k 10`):
 
@@ -605,7 +605,7 @@ Traces record each retrieved chunk with its scores, the prompt sent to the model
 - **First token is above the 2 s target** on the large corpus (median 3.8 s warm); on the small corpus the warm median is about 2.3 s.
 - **Docling parsing is slow on CPU** (about 1.5 minutes for a short tutorial PDF). Large documents take correspondingly long; a GPU or a lighter parser would help.
 - **Ingest jobs are in memory and handled by one worker**: they are lost if the API restarts, and uploads are processed one at a time. For the same reason the API runs a single worker process.
-- **Filters** are `source` (file name) and `ingested_after` (date). There are no other metadata filters.
+- **Filters** are limited to `source` (file name). A date filter exists inside the retrieval code but is not exposed through the API, MCP or skills.
 - **Deleting a document is permanent.** The UI asks for confirmation; the file can be uploaded again.
 - **`API_TOKEN` is open when empty.** Do not expose the API publicly without setting it. `NEXT_PUBLIC_API_TOKEN` is compiled into the browser bundle, so anyone who can open the UI can read it: this is acceptable for a local demo only. A server-side proxy would be needed for a public deployment.
 - **Refusal threshold is tuned on a small question set** and may need re-tuning for other corpora (`python -m eval.run` prints the threshold analysis).
@@ -672,10 +672,10 @@ Dockerfile, docker-compose.yml
 
 ## Required documents
 
-The project documents are in `docs/`:
+The project documents are in `docs/Documents(version-2)/` (the final versions; `docs/Document(version-1)/` holds the earlier drafts):
 
-- `Design Document Configurable RAG Assistant with Skills and MCP.pdf`: architecture and design decisions
-- `AI Tools Utilization and Justification Report.pdf`: where AI tools were used and why
-- `Testing and Evaluation Report.pdf`: test strategy, evaluation method and results
-- `API and MCP Documentation.pdf`: every endpoint and MCP tool, with examples
+- `Design Document Configurable RAG Assistant with Skills and MCP(version-2).pdf`: Solution Architecture and Technical Design
+- `AI Tools Utilization and Justification Report(version-2).pdf`: where AI tools were used and why
+- `Testing and Evaluation Report(version-2).pdf`: test strategy, evaluation method and results
+- `API and MCP Documentation(version-2).pdf`: every endpoint and MCP tool, with examples and error responses
 - `mcp-verification/`: screenshots of the MCP server working in two clients
