@@ -208,7 +208,7 @@ flowchart LR
     REQ["skill field in request"] --> Q{"value"}
     Q -- "omitted" --> NONE["No skill:<br/>default grounded prompt"]
     Q -- "explicit name" --> USE["Use that skill"]
-    Q -- '"auto"' --> EMBQ["Embed question"]
+    Q -- "auto" --> EMBQ["Embed question"]
     EMBQ --> COS["Cosine similarity vs.<br/>every skill description"]
     COS --> T{"best >= 0.35 and<br/>lead over 2nd >= 0.05 ?"}
     T -- "yes" --> USE
