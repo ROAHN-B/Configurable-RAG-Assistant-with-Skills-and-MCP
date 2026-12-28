@@ -183,5 +183,6 @@ def ask(
         "citations": [_citation(answer.hits[i]) for i in cited],
         "skill": skill_info,
         "unverified_citations": answer.unverified_citations,
+        "cached":answer.cached,
         "timings_ms": {"retrieval": round(answer.retrieval_ms, 1), "generation": round(answer.generation_ms, 1)},
     }

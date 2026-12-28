@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pgvector import Vector
-
+from app import semantic_cache
 from app.chunking import Chunk, chunk_fixed, chunk_semantic
 from app.db import close_pool, get_connection
 from app.embeddings import embed_texts
@@ -102,6 +102,7 @@ def ingest_file(
                     for c, v in zip(chunks, vectors)
                 ],
             )
+    semantic_cache.invalidate(collection)
     return IngestResult(source, "updated" if existing else "added", len(chunks))
 
 
@@ -111,7 +112,10 @@ def delete_document(source: str, collection: str = "default") -> bool:
         cur = conn.execute(
             "DELETE FROM documents WHERE collection = %s AND source = %s", (collection, source)
         )
-        return cur.rowcount > 0
+        removed = cur.rowcount > 0
+    if removed:
+        semantic_cache.invalidate(collection)
+    return removed
 
 
 def collect_files(path: str | Path) -> list[Path]:

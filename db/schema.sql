@@ -50,3 +50,24 @@ CREATE TABLE IF NOT EXISTS feedback (
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+
+-- Semantic answer cache (app/semantic_cache.py creates this too, for databases that already exist).
+-- No vector index on purpose: the table holds a few hundred rows, and a full scan is exact.
+CREATE TABLE IF NOT EXISTS answer_cache (
+    id          BIGSERIAL PRIMARY KEY,
+    collection  TEXT        NOT NULL,
+    fingerprint TEXT        NOT NULL,
+    question    TEXT        NOT NULL,
+    embedding   vector(1024) NOT NULL,
+    answer      TEXT        NOT NULL,
+    refused     BOOLEAN     NOT NULL,
+    hits        JSONB       NOT NULL,
+    prompt_tokens     INTEGER NOT NULL DEFAULT 0,
+    completion_tokens INTEGER NOT NULL DEFAULT 0,
+    skill       TEXT,
+    hit_count   INTEGER     NOT NULL DEFAULT 0,
+    created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_hit_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS answer_cache_scope_idx ON answer_cache (collection, fingerprint);
