@@ -3,6 +3,7 @@ X-Request-ID response header and recorded in the request's trace.
 """
 import json
 import logging
+from datetime import date
 import hmac
 import json
 import logging
@@ -75,6 +76,7 @@ class ChatRequest(BaseModel):
     history: list[ChatMessage] = Field(default_factory=list, max_length=20)
     top_k: int | None = Field(default=None, ge=1, le=20)
     skill: str | None = None
+    ingested_after: date | None = None
 
 class FeedbackRequest(BaseModel):
     request_id: str = Field(min_length=1, max_length=64)  # the request_id of the answer being rated
@@ -168,6 +170,9 @@ def _response(answer: Answer, request_id: str, selection: Selection | None = Non
         cache_similarity=answer.cache_similarity,
     )
 
+
+def _date_filter(request: ChatRequest) -> dict:
+    return {"ingested_after": request.ingested_after} if request.ingested_after else {}
 
 def _history(request: ChatRequest) -> list[dict]:
     return [m.model_dump() for m in request.history]
@@ -326,6 +331,7 @@ def chat(body: ChatRequest, request: Request):
             collection=_collection(body, selection.skill),
             top_k=body.top_k,
             skill=selection.skill,
+            **_date_filter(body),
         )
     return _response(answer, request_id, selection)
 
@@ -354,6 +360,8 @@ def _produce(body: ChatRequest, request_id: str, out: queue.Queue, stop: threadi
                 collection=_collection(body, selection.skill), 
                 top_k=body.top_k,
                 skill=selection.skill,
+                **_date_filter(body),
+
             ):
                 if stop.is_set():  # the client went away
                     request_trace.set(cancelled=True)

@@ -249,11 +249,18 @@ def search(
     top_k: int | None = None,
     mode: str | None = None,
     source: str | None = None,
+    ingested_after: date | None = None,
 ) -> list[Hit]:
     """Search with the configured mode (RETRIEVAL_MODE, default hybrid) unless one is given.
-    `source` limits the search to one file name."""
+    `source` limits the search to one file name, `ingested_after` to documents added on or
+    after that date."""
     find = SEARCH_MODES[mode or get_settings().retrieval_mode]
-    return find(query, collection, top_k, source=source) if source else find(query, collection, top_k)
+    filters = {}
+    if source:
+        filters["source"] = source
+    if ingested_after:
+        filters["ingested_after"] = ingested_after
+    return find(query, collection, top_k, **filters)
 
 if __name__ == "__main__":
     import argparse
