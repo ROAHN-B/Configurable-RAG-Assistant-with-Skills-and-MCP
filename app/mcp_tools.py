@@ -8,6 +8,7 @@ to do. The MCP client shows that message to the model, so it can correct itself 
 """
 import psycopg
 from psycopg_pool import PoolTimeout
+from datetime import date
 
 from app import generate, tracing
 from app.config import get_settings
@@ -18,7 +19,7 @@ from app.skill_select import choose_skill
 from app.skills import Skill, get_registry
 
 MAX_TOP_K = 20
-ALLOWED_FILTERS = ("source",)  # what retrieval can filter on today (see app/retrieval.py)
+ALLOWED_FILTERS = ("source", "ingested_after")  # what retrieval can filter on today (see app/retrieval.py)
 AUTO = "auto"
 _DB_DOWN = "The document database is unavailable. Ask the operator to start it."
 
@@ -61,10 +62,10 @@ def _check_text(value: str | None, name: str) -> str:
     return value.strip()
 
 
-def _check_filters(filters: dict | None) -> str | None:
-    """Validate the filters and return the file name to restrict to, if any."""
+def _check_filters(filters: dict | None) -> dict:
+    """Validate the filters and return them as keyword arguments for retrieval.search."""
     if not filters:
-        return None
+        return {"source": None}
     if not isinstance(filters, dict):
         raise ToolError('filters must be an object such as {"source": "handbook.pdf"}.')
     unknown = sorted(set(filters) - set(ALLOWED_FILTERS))
@@ -73,7 +74,14 @@ def _check_filters(filters: dict | None) -> str | None:
     source = filters.get("source")
     if source is not None and (not isinstance(source, str) or not source.strip()):
         raise ToolError('filters.source must be a file name such as "handbook.pdf".')
-    return source.strip() if source else None
+    checked = {"source": source.strip() if source else None}
+    after = filters.get("ingested_after")
+    if after is not None:
+        try:
+            checked["ingested_after"] = date.fromisoformat(after)
+        except (TypeError, ValueError):
+            raise ToolError('filters.ingested_after must be a date such as "2026-12-01" (YYYY-MM-DD).') from None
+    return checked
 
 
 def _check_collection(collection: str | None) -> None:
@@ -151,7 +159,8 @@ def search_documents(
     source = _check_filters(filters)
     _check_collection(collection)
     with tracing.trace("mcp.search_documents", collection=collection, query=tracing.content(query)) as request:
-        hits = search(query, _search_collection(collection), top_k, source=source)
+        applied = _check_filters(filters)
+        hits = search(query, _search_collection(collection), top_k, **applied)
         request.set(hits=len(hits), chunks=tracing.chunk_summaries(hits))
     return {"query": query, "count": len(hits), "results": [_citation(h) for h in hits]}
 

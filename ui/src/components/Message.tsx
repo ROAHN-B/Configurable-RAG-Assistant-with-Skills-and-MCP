@@ -211,8 +211,15 @@ function Footer({ message, question }: { message: ChatMessage; question?: string
   if (!done) return null;
   return (
     <>
+      {done.cached && (
+        <div className="cache-badge" title="Reused from an earlier, very similar question. The model was not called.">
+          ⚡ Cached answer
+          {done.cache_similarity != null && ` · ${Math.round(done.cache_similarity * 100)}% match`}
+        </div>
+      )}
       <div className="meta">
-        {(done.timings_ms.total / 1000).toFixed(1)} s · {done.usage.prompt_tokens.toLocaleString()} prompt tokens ·
+        {(done.timings_ms.total / 1000).toFixed(1)} s ·{" "}
+        {done.cached ? "no new tokens" : `${done.usage.prompt_tokens.toLocaleString()} prompt tokens`} ·
         request {done.request_id}
       </div>
       <Feedback message={message} question={question} />

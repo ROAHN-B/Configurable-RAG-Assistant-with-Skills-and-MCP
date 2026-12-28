@@ -246,3 +246,9 @@ button:disabled { cursor: not-allowed; opacity: 0.5; }
 .doc-list .muted { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .upload button.danger { border: 1px solid var(--warn-text); border-radius: 999px; padding: 5px 14px; background: transparent; color: var(--warn-text); font-weight: 600; }
 .upload button.danger:disabled { opacity: 0.5; }
+
+.cache-badge {
+  display: inline-block; margin-top: 10px; padding: 2px 10px;
+  font-size: 0.75rem; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 999px;
+}
