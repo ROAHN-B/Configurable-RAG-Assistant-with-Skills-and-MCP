@@ -51,6 +51,11 @@ class Settings(BaseSettings):
 
     # Which search the assistant uses: dense, sparse (keyword) or hybrid (both, fused with RRF).
     retrieval_mode: Literal["dense", "sparse", "hybrid","rerank"] = "hybrid"
+        # Semantic answer cache (see app/semantic_cache.py). Off by default.
+    semantic_cache: bool = False
+    semantic_cache_threshold: float = 0.95   # cosine similarity needed to reuse a stored answer
+    semantic_cache_ttl_hours: int = 24       # older answers are ignored
+    semantic_cache_max_entries: int = 500    # oldest are deleted beyond this
     reranker_model: str = "BAAI/bge-reranker-v2-m3"
     
     # Chunking (semantic; see design doc section 4)
@@ -87,6 +92,10 @@ class Settings(BaseSettings):
             raise ValueError("SKILL_MATCH_THRESHOLD and SKILL_MATCH_MARGIN must be between 0 and 1")
         if not 50 <= self.breakpoint_percentile <= 99:
             raise ValueError("BREAKPOINT_PERCENTILE must be between 50 and 99")
+        if not 0.5 <= self.semantic_cache_threshold <= 1:
+            raise ValueError("SEMANTIC_CACHE_THRESHOLD must be between 0.5 and 1")
+        if self.semantic_cache_ttl_hours < 1 or self.semantic_cache_max_entries < 1:
+            raise ValueError("SEMANTIC_CACHE_TTL_HOURS and SEMANTIC_CACHE_MAX_ENTRIES must be at least 1")
         return self
 
 

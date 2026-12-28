@@ -3,10 +3,11 @@ import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
-from app import tracing
+from app import semantic_cache,tracing
 from app.chunking import estimate_tokens
 from app.config import get_settings
 from app.context import expand_hits
+from app.embeddings import embed_query
 from app.llm import Message, complete, stream_chat
 from app.retrieval import Hit, search
 from app.skills import Skill, get_registry
@@ -45,6 +46,8 @@ class Answer:
     completion_tokens: int = 0
     skill: str | None = None
     rewritten_query : str | None = None
+    cached: bool = False
+    cache_similarity: float | None = None
 
 
 def source_label(hit: Hit) -> str:
@@ -259,6 +262,72 @@ def cited_indexes(text: str, hits: list[Hit]) -> list[int]:
 def _refused_answer(prepared: Prepared) -> Answer:
     return Answer(NOT_FOUND, refused=True, hits=prepared.hits, retrieval_ms=prepared.retrieval_ms,skill=prepared.skill, **_rewrite_fields(prepared))
 
+@dataclass
+class CacheKey:
+    vector: list[float]
+    collection: str | None
+    fingerprint: str
+
+
+def _cache_key(
+    question: str,
+    history: list[Message] | None,
+    collection: str | None,
+    top_k: int | None,
+    skill: Skill | None,
+) -> CacheKey | None:
+    """What identifies this request in the semantic cache, or None when it must not use the cache.
+
+    Only first-turn questions are cached: a follow-up means something different after different
+    history. The collection, top_k and source filter are resolved the same way `prepare` does.
+    """
+    if history or not semantic_cache.enabled():
+        return None
+    system = skill.system_prompt(SYSTEM_PROMPT) if skill else SYSTEM_PROMPT
+    source = None
+    if skill:
+        collection = collection or skill.collection
+        top_k = top_k or skill.top_k
+        source = skill.filters.get("source")
+    if collection == ALL_COLLECTIONS:
+        collection = None
+    try:
+        vector = embed_query(question)
+    except Exception:  # noqa: BLE001 - never let the cache stop a question being answered
+        return None
+    return CacheKey(vector, collection, semantic_cache.fingerprint(system, top_k, source))
+
+
+def _cache_lookup(key: CacheKey | None, question: str, skill: Skill | None) -> Answer | None:
+    """An Answer rebuilt from the cache, or None on a miss (or when the cache is not used)."""
+    if key is None:
+        return None
+    start = time.perf_counter()
+    with tracing.span("semantic_cache") as step:
+        found = semantic_cache.lookup(key.vector, key.collection, key.fingerprint)
+        step.set(hit=found is not None)
+        if found is None:
+            return None
+        step.set(similarity=round(found.similarity, 4), matched_question=tracing.content(found.question))
+    return Answer(
+        text=found.answer,
+        refused=found.refused,
+        hits=found.hits,
+        retrieval_ms=(time.perf_counter() - start) * 1000,  # the lookup; nothing else ran
+        skill=skill.name if skill else None,
+        cached=True,
+        cache_similarity=round(found.similarity, 4),
+    )
+
+
+def _cache_store(key: CacheKey | None, question: str, result: Answer) -> None:
+    """Remember a fresh answer. Answers whose citations could not be verified are not kept."""
+    if key is None or result.cached or result.unverified_citations:
+        return
+    semantic_cache.store(
+        question, key.vector, key.collection, key.fingerprint, result.text, result.refused,
+        result.hits, result.prompt_tokens, result.completion_tokens, result.skill,
+    )
 
 def answer_question(
     question: str,
@@ -274,16 +343,21 @@ def answer_question(
         history_turns=len(history or []),
         skill=skill.name if skill else None,
     ) as request:
-        prepared = prepare(question, history, collection, top_k,skill)
-        if prepared.refused:
-            result = _refused_answer(prepared)
-        else:
-            start = time.perf_counter()
-            with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
-                text = complete(prepared.system, prepared.messages).strip()
-                step.set(**_generation_attrs(prepared, text))
-            result = finish(prepared, text, (time.perf_counter() - start) * 1000)
+        key = _cache_key(question, history, collection, top_k, skill)
+        result = _cache_lookup(key, question, skill)
+        if result is None:
+            prepared = prepare(question, history, collection, top_k,skill)
+            if prepared.refused:
+                result = _refused_answer(prepared)
+            else:
+                start = time.perf_counter()
+                with tracing.span("generate", provider=get_settings().llm_provider, prompt_tokens=prepared.prompt_tokens) as step:
+                    text = complete(prepared.system, prepared.messages).strip()
+                    step.set(**_generation_attrs(prepared, text))
+                result = finish(prepared, text, (time.perf_counter() - start) * 1000)
+            _cache_store(key, question, result)
         request.set(
+            cached=result.cached,
             refused=result.refused,
             hits=len(result.hits),
             unverified_citations=len(result.unverified_citations),
@@ -307,13 +381,22 @@ def stream_answer(
     model writes, then ("answer", Answer). A refused question yields no sources and the
     refusal text as one token. Run it to the end inside one thread: spans use a context variable.
     """
+    key = _cache_key(question, history, collection, top_k, skill)
+    cached = _cache_lookup(key, question, skill)
+    if cached is not None:
+        yield "sources", [] if cached.refused else cached.hits
+        yield "token", cached.text
+        yield "answer", cached
+        return
     prepared = prepare(question, history, collection, top_k,skill)
     if prepared.rewrite and prepared.rewrite.changed:
         yield "rewrite", prepared.rewrite.query
     if prepared.refused :
         yield "sources", []
         yield "token", NOT_FOUND
-        yield "answer", _refused_answer(prepared)
+        refused = _refused_answer(prepared)
+        _cache_store(key,question,refused)
+        yield "answer", refused
         return
     yield "sources", prepared.hits
     pieces: list[str] = []
@@ -324,7 +407,9 @@ def stream_answer(
             yield "token", piece
         text = "".join(pieces).strip()
         step.set(**_generation_attrs(prepared, text))
-    yield "answer", finish(prepared, text, (time.perf_counter() - start) * 1000)
+    final = finish(prepared, text, (time.perf_counter() - start) * 1000)
+    _cache_store(key, question, final)
+    yield "answer", final
 
 if __name__ == "__main__":
     import argparse
