@@ -354,6 +354,8 @@ def test_a_hit_is_counted(db):
 
 
 def test_invalidate_removes_the_collection_and_all_collection_answers_only(db):
+    with get_connection() as conn:
+        conn.execute("DELETE FROM answer_cache WHERE collection = '*'")
     _store(collection=COLLECTION)
     _store(collection="pytest-cache-other")
     _store(collection="*", question="asked across everything")

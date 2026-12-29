@@ -55,13 +55,14 @@ def scope(collection: str | None) -> str:
     return collection or ALL
 
 
-def fingerprint(system: str, top_k: int | None, source: str | None) -> str:
+def fingerprint(system: str, top_k: int | None, source: str | None, ingested_after=None) -> str:
     """Everything except the question and collection that changes what the answer would be."""
     s = get_settings()
     parts = [
         system,
         top_k if top_k is not None else s.top_k,
         source,
+        ingested_after,
         s.llm_provider,
         s.gemini_model if s.llm_provider == "gemini" else s.ollama_model,
         s.retrieval_mode,

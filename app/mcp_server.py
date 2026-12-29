@@ -100,7 +100,8 @@ def build_server(host: str = "127.0.0.1", port: int = 8765) -> RagServer:
         query: Annotated[str, Field(description="What to look for, as a question or keywords.")],
         collection: Collection = None,
         top_k: TopK = None,
-        filters: Annotated[dict | None, Field(description='Optional. Only {"source": "file.pdf"} is supported.')] = None,
+                filters: Annotated[dict | None, Field(description=(
+            'Optional. "source": one file name. "ingested_after": YYYY-MM-DD, only documents added on or after it.'))] = None,
     ) -> dict:
         """Find the passages of the documents that best match a query. Returns each chunk with its
         citation label (file and page), section heading and relevance score. No answer is written:
