@@ -8,6 +8,8 @@ It can be used in three ways:
 2. **HTTP API** (FastAPI): `/chat`, `/chat/stream`, `/ingest`, `/documents`, `/feedback`, ...
 3. **MCP server**: lets any MCP client (Claude Desktop, Cursor, MCP Inspector, ...) call `search_documents`, `ask`, `list_collections`, `list_skills`, and use skills as MCP prompts.
 
+An optional **semantic cache** can reuse the answer to a near-identical question.
+
 Behaviour is changed without code, with **Skills**: folders containing a `SKILL.md` that are hot-reloaded.
 
 ---
@@ -36,6 +38,12 @@ Behaviour is changed without code, with **Skills**: folders containing a `SKILL.
 
 ## 1. Architecture
 
+The complete pipeline in one picture: [docs/rag-pipeline-architecture.svg](docs/rag-pipeline-architecture.svg).
+
+![Complete RAG pipeline](docs/rag-pipeline-architecture.svg)
+
+Component view:
+
 ```mermaid
 flowchart LR
     subgraph Clients
@@ -57,7 +65,7 @@ flowchart LR
         DOC["Docling<br/>PDF/DOCX parser"]
     end
 
-    DB[("PostgreSQL 16<br/>+ pgvector<br/>documents, chunks,<br/>feedback")]
+    DB[("PostgreSQL 16<br/>+ pgvector<br/>documents, chunks,<br/>feedback, answer_cache")]
     SK[["skills/*/SKILL.md<br/>hot reloaded"]]
     LLM{{"LLM provider<br/>Gemini  |  Ollama"}}
 
@@ -127,14 +135,16 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    Q["Question + chat history<br/>+ collection + skill"] --> RW["Rewrite follow-up into a<br/>standalone query<br/>(app.rewrite)"]
-    RW --> SK{"skill = ?"}
-    SK -- "none" --> R
+    Q["Question + chat history<br/>+ collection + skill"] --> SK{"skill = ?"}
+    SK -- "none" --> C
     SK -- "a name" --> L["Load skill<br/>(top_k, filters,<br/>output format, instructions)"]
     SK -- "auto" --> M["Match question to skill<br/>descriptions by embedding<br/>similarity"]
-    L --> R
-    M --> R
-    R["Retrieve<br/>dense + BM25 -> RRF -> rerank"] --> G{"best rerank score<br/>< REFUSAL_THRESHOLD ?"}
+    L --> C
+    M --> C
+    C{"semantic cache hit?<br/>(optional, first turn only)"}
+    C -- "yes" --> OUT
+    C -- "no" --> RW["Rewrite follow-up into a<br/>standalone query<br/>(app.rewrite)"]
+    RW --> R["Retrieve<br/>dense + BM25 -> RRF -> rerank"] --> G{"best rerank score<br/>< REFUSAL_THRESHOLD ?"}
     G -- "yes" --> N["Answer:<br/>Not found in the documents."]
     G -- "no" --> X["Expand context with<br/>neighbouring chunks"]
     X --> GEN["Generate with the LLM<br/>grounded, cited,<br/>streamed token by token"]
@@ -177,6 +187,23 @@ flowchart LR
 | `rerank` | hybrid, then the cross-encoder re-orders the candidates (recommended) |
 
 RRF is used because dense cosine scores and full-text ranks are on different scales; fusing **ranks** needs no score normalisation.
+
+### Metadata filters
+
+| Filter | How to set it |
+|---|---|
+| Collection | `collection` in the API and MCP tools, or the skill's own |
+| Source file | `filters.source` in MCP `search_documents`, or a skill's `filters` |
+| Ingest date | `ingested_after` (`YYYY-MM-DD`) in `POST /chat` and `/chat/stream`, or `filters.ingested_after` in MCP `search_documents` |
+
+### Semantic answer cache (optional)
+
+Off by default. With `SEMANTIC_CACHE=1`, a **first-turn** question that is almost identical to an earlier one (cosine similarity at least `SEMANTIC_CACHE_THRESHOLD`) returns the stored answer without retrieval or a model call. The response has `cached: true` and `cache_similarity`, and the chat UI shows a **Cached answer** badge.
+
+- A match needs the same collection, filters, skill prompt, model and retrieval settings.
+- Follow-ups are never cached, and neither are answers with unverified citations.
+- Entries expire after `SEMANTIC_CACHE_TTL_HOURS`; adding, updating or deleting a document removes the affected entries.
+- Clear it by hand: `docker compose exec db psql -U rag -d rag -c "DELETE FROM answer_cache;"`
 
 ---
 
@@ -246,7 +273,7 @@ flowchart LR
 
 | Tool | Purpose | Main arguments |
 |---|---|---|
-| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` (`source`) |
+| `search_documents` | Return the ranked source chunks (for the client's own LLM to reason over) | `query`, `collection`, `top_k`, `filters` (`source`, `ingested_after`) |
 | `ask` | Return a finished, cited answer (or `refused: true`) | `question`, `collection`, `skill`, `top_k` |
 | `list_collections` | Collections and chunk counts | none |
 | `list_skills` | Available skills with descriptions | none |
@@ -258,7 +285,7 @@ flowchart LR
 - `stdio` (default): the client launches the process.
 - Streamable HTTP: `python -m app.mcp_server --transport http` listens on `MCP_HOST:MCP_PORT` (default `127.0.0.1:8765`), path `/mcp`. `MCP_HTTP_TOKEN` is **required** for this transport: the server refuses to start without it. Requests must send `Authorization: Bearer <token>`; a missing or wrong token gets `401`.
 
-**Filters** for `search_documents`: `{"source": "handbook.pdf"}` limits the search to one file. Only `source` is supported; any other key returns an error that names the supported filter.
+**Filters** for `search_documents`: `{"source": "handbook.pdf"}` limits the search to one file, and `{"ingested_after": "2026-12-01"}` to documents added on or after that date. Any other key returns an error that names the supported filters.
 
 Error messages say what to change (unknown collection, bad `top_k`, database unavailable) so an agent can fix its call and retry.
 
@@ -270,6 +297,7 @@ Features (Next.js 16, React 19, App Router, plain CSS):
 
 - Streaming answers over SSE.
 - Clickable `[file, p. N]` citations linked to their sources.
+- A **Cached answer** badge on replies served from the semantic cache.
 - Collection selector and skill selector (`none`, `auto`, or a named skill).
 - Document upload with a live stage and progress bar.
 - **Manage documents**: pick a collection, see its files (chunk count, date) and delete one after a confirmation. Deleting the last file removes the collection.
@@ -415,6 +443,11 @@ All configuration is environment variables (or a `.env` file). Values below are 
 | `PROCESS_CONTROL` | `0` | Set to `1` (host runs only, never Docker) to let the UI start and stop the MCP server and the Inspector. Needs `API_TOKEN` if the API is reachable by others |
 | `NEXT_PUBLIC_API_TOKEN` | *(empty)* | UI build setting: the token the browser sends to the guarded endpoints (see Known limits) |
 | `TRACE_FILE` | *(empty)* | Also append JSON traces to this file |
+| `TRACE_CONTENT` | `true` | `false` records only text lengths in traces |
+| `SEMANTIC_CACHE` | `0` | `1` reuses answers to near-identical first-turn questions |
+| `SEMANTIC_CACHE_THRESHOLD` | `0.95` | Similarity needed to reuse an answer |
+| `SEMANTIC_CACHE_TTL_HOURS` | `24` | Older answers are ignored |
+| `SEMANTIC_CACHE_MAX_ENTRIES` | `500` | Oldest rows are deleted beyond this |
 | `PUBLIC_API_URL` | `http://localhost:8000` | API URL used by the UI |
 
 Switching LLM provider needs no code change: set `LLM_PROVIDER=ollama` and restart.
@@ -447,9 +480,12 @@ Chat request:
   "collection": "demo-semantic",
   "skill": "auto",
   "top_k": 5,
+  "ingested_after": "2026-12-01",
   "history": [{ "role": "user", "content": "..." }, { "role": "assistant", "content": "..." }]
 }
 ```
+
+`ingested_after` is optional. When the cache is on, responses also carry `cached` and `cache_similarity`.
 
 `skill`: omit for none, `"auto"` to let the server choose, or a skill name. `collection: "*"` searches all collections. When no collection is given (in `/chat` and `/chat/stream`), the skill's collection or `DEFAULT_COLLECTION` is used.
 
@@ -522,6 +558,7 @@ Copy `companion-skill/rag-documents/` into the external agent's skills folder so
 
 ```bash
 pytest -q                      # backend (DB-dependent tests skip when no database is reachable)
+                               # tests run with the semantic cache off, whatever .env says
 cd ui && npm test              # vitest
 cd ui && npm run lint && npx tsc --noEmit
 ```
@@ -550,22 +587,27 @@ python -m eval.answers --resume eval/results/answers.json --out eval/results/ans
 
 # Follow-up question rewriting
 python -m eval.followups --collection demo-semantic
+
+# Everything in one command (ablation + answers), written to eval/results/combined-result/
+python -m eval.all --collection demo-semantic
 ```
+
+Keep `SEMANTIC_CACHE=0` while evaluating, so that answers and latency are measured, not replayed.
 
 ### Results
 
-Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [the Testing and Evaluation Report](<docs/Documents(version-2)/Testing and Evaluation Report(version-2).pdf>).
+Collection `demo-semantic` (4 tutorial PDFs), 26 answerable and 5 unanswerable questions, `gemini-3.5-flash-lite`, final pipeline. Full detail in [the Testing and Evaluation Report](<docs/Documents(version-3)/Testing and Evaluation Report(version-3).pdf>).
 
 Retrieval ablation (same semantic chunks, `--top-k 10`):
 
 | Setup | recall@1 | recall@3 | recall@5 | recall@10 | MRR | Retrieval p50 |
 |---|---|---|---|---|---|---|
-| Dense only | 0.46 | 0.77 | 0.77 | 0.92 | 0.667 | 113 ms |
-| Sparse only | 0.42 | 0.69 | 0.88 | 1.00 | 0.678 | 77 ms |
-| Hybrid (RRF) | 0.50 | 0.81 | 0.81 | 1.00 | 0.730 | 123 ms |
-| **Hybrid + rerank** | 0.46 | 0.85 | **0.96** | 1.00 | 0.731 | 1007 ms |
+| Dense only | 0.46 | 0.77 | 0.77 | 0.92 | 0.667 | 120 ms |
+| Sparse only | 0.42 | 0.69 | 0.88 | 1.00 | 0.678 | 81 ms |
+| Hybrid (RRF) | 0.50 | 0.81 | 0.81 | 1.00 | 0.730 | 127 ms |
+| **Hybrid + rerank** | 0.46 | 0.85 | **0.96** | 1.00 | 0.731 | 1230 ms |
 
-Answers: refusal of unanswerable 100%, false refusals 0%, correctness 100%, faithfulness 100%, citation precision 95% and recall 98%. Full-answer latency p50 3.7 s, p95 6.7 s. First token about 2.3 s warm (target 2 s, not reliably met). Cost about $0.0006 per query.
+Answers: refusal of unanswerable 100%, false refusals 0%, correctness 100%, faithfulness 100%, citation precision 97% and recall 98%. Full-answer latency p50 3.2 s, p95 5.8 s. First token about 2.3 s warm (target 2 s, not reliably met). Cost about $0.0006 per query.
 
 > The corpus is small (31 questions, one question is 3 points) and answers are judged by an LLM, so treat the numbers as indicative.
 
@@ -593,19 +635,17 @@ Retrieval scales well: a corpus about 30 times larger adds roughly 0.5 to 1 s. T
 
 When an answer is wrong, the trace plus `--show-context` (the exact sources given to the model) tell you whether retrieval, the refusal gate or generation is at fault.
 
----
-
-Run the whole evaluation (ablation and answer metrics) with one command: `python -m eval.all --collection demo-semantic`. Results are written to `eval/results/latest/`.
-
-Traces record each retrieved chunk with its scores, the prompt sent to the model and token counts. The prompt contains document text; set `TRACE_CONTENT=false` to record only lengths.
+- Traces record each retrieved chunk with its scores, the prompt sent to the model and token counts. The prompt contains document text; set `TRACE_CONTENT=false` to record only lengths.
 
 ---
+
 ## 15. Known limits
 
 - **First token is above the 2 s target** on the large corpus (median 3.8 s warm); on the small corpus the warm median is about 2.3 s.
 - **Docling parsing is slow on CPU** (about 1.5 minutes for a short tutorial PDF). Large documents take correspondingly long; a GPU or a lighter parser would help.
 - **Ingest jobs are in memory and handled by one worker**: they are lost if the API restarts, and uploads are processed one at a time. For the same reason the API runs a single worker process.
-- **Filters** are limited to `source` (file name). A date filter exists inside the retrieval code but is not exposed through the API, MCP or skills.
+- **Filters** are collection, source file and ingest date. The `ask` MCP tool, skills and the chat UI have no date filter.
+- **The semantic cache** can treat two questions that differ only in a number or name as the same. It is off by default.
 - **Deleting a document is permanent.** The UI asks for confirmation; the file can be uploaded again.
 - **`API_TOKEN` is open when empty.** Do not expose the API publicly without setting it. `NEXT_PUBLIC_API_TOKEN` is compiled into the browser bundle, so anyone who can open the UI can read it: this is acceptable for a local demo only. A server-side proxy would be needed for a public deployment.
 - **Refusal threshold is tuned on a small question set** and may need re-tuning for other corpora (`python -m eval.run` prints the threshold analysis).
@@ -637,6 +677,7 @@ app/
   llm.py              Gemini and Ollama providers
   generate.py         Grounded generation, refusal, citations
   feedback.py         Thumbs up/down storage
+  semantic_cache.py   Optional cache of answers to near-identical questions
   services.py         Optional start/stop of the MCP server and Inspector (PROCESS_CONTROL)
   tracing.py          JSON traces
   config.py           Settings from environment
@@ -672,10 +713,10 @@ Dockerfile, docker-compose.yml
 
 ## Required documents
 
-The project documents are in `docs/Documents(version-2)/` (the final versions; `docs/Document(version-1)/` holds the earlier drafts):
+The project documents are in `docs/Documents(version-3)/` (the final versions; earlier drafts are in the version-1 and version-2 folders):
 
-- `Design Document Configurable RAG Assistant with Skills and MCP(version-2).pdf`: Solution Architecture and Technical Design
-- `AI Tools Utilization and Justification Report(version-2).pdf`: where AI tools were used and why
-- `Testing and Evaluation Report(version-2).pdf`: test strategy, evaluation method and results
-- `API and MCP Documentation(version-2).pdf`: every endpoint and MCP tool, with examples and error responses
+- `Design Document Configurable RAG Assistant with Skills and MCP(version-3).pdf`: Solution Architecture and Technical Design
+- `AI Tools Utilization and Justification Report(version-3).pdf`: where AI tools were used and why
+- `Testing and Evaluation Report(version-3).pdf`: test strategy, evaluation method and results
+- `API and MCP Documentation(version-3).pdf`: every endpoint and MCP tool, with examples and error responses
 - `mcp-verification/`: screenshots of the MCP server working in two clients
