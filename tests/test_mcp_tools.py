@@ -2,6 +2,7 @@
 from types import SimpleNamespace
 
 import pytest
+from datetime import date
 
 from app import generate, mcp_tools
 from app.config import get_settings
@@ -41,8 +42,9 @@ def fakes(monkeypatch, tmp_path):
 def _spy_search(monkeypatch, hits=None):
     calls = []
 
-    def fake(query, collection=None, top_k=None, mode=None, source=None):
-        calls.append({"query": query, "collection": collection, "top_k": top_k, "source": source})
+    def fake(query, collection=None, top_k=None, mode=None, source=None, ingested_after=None):
+        calls.append({"query": query, "collection": collection, "top_k": top_k, "source": source,
+                      "ingested_after": ingested_after})
         return hits if hits is not None else [_hit()]
 
     monkeypatch.setattr(mcp_tools, "search", fake)
@@ -188,3 +190,14 @@ def test_list_skills_shows_each_skill_and_load_errors():
     out = mcp_tools.list_skills()
     assert [s["name"] for s in out["skills"]] == ["brief", "plain"]
     assert out["errors"] == {}
+
+def test_search_passes_the_date_filter(monkeypatch):
+    calls = _spy_search(monkeypatch)
+    mcp_tools.search_documents("q", filters={"ingested_after": "2026-12-01"})
+    assert calls[0]["ingested_after"] == date(2026, 12, 1)
+
+
+@pytest.mark.parametrize("value", ["yesterday", "2026-13-01", 20261201])
+def test_search_rejects_a_bad_date(value):
+    with pytest.raises(mcp_tools.ToolError, match="YYYY-MM-DD"):
+        mcp_tools.search_documents("q", filters={"ingested_after": value})

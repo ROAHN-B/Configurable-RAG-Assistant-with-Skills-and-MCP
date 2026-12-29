@@ -21,6 +21,8 @@ export type DoneEvent = {
   skill_auto: boolean; // it was picked automatically
   skill_score: number | null; // how well it matched, when picked automatically
   rewritten_question? : string | null;
+  cached?: boolean;                 // the answer was reused from the semantic cache
+  cache_similarity?: number | null;
 };
 
 export type CollectionInfo = {

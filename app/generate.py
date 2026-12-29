@@ -1,5 +1,6 @@
 import re
 import time
+from datetime import date
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 
@@ -167,6 +168,7 @@ def prepare(
     collection: str | None = None,
     top_k: int | None = None,
     skill: Skill | None = None,
+    ingested_after: date | None = None,
 ) -> Prepared:
     """Retrieve, apply the refusal gate, expand the context and build the prompt.
 
@@ -191,7 +193,8 @@ def prepare(
             prompt_tokens=rewrite.prompt_tokens, completion_tokens=rewrite.completion_tokens,
         )
     with tracing.span("retrieve", mode=settings.retrieval_mode, skill=skill_name) as step:
-        hits = search(rewrite.query, collection=collection, top_k=top_k, source=source)
+        extra = {"ingested_after": ingested_after} if ingested_after else {}
+        hits = search(rewrite.query, collection=collection, top_k=top_k, source=source, **extra)
         step.set(hits=len(hits), best_relevance=round(max((h.relevance for h in hits), default=0.0), 3),chunks=tracing.chunk_summaries(hits),)
     retrieval_ms = (time.perf_counter() - start) * 1000
     with tracing.span("refusal_gate", threshold=settings.refusal_threshold) as step:
@@ -275,6 +278,7 @@ def _cache_key(
     collection: str | None,
     top_k: int | None,
     skill: Skill | None,
+    ingested_after: date | None = None,
 ) -> CacheKey | None:
     """What identifies this request in the semantic cache, or None when it must not use the cache.
 
@@ -295,7 +299,8 @@ def _cache_key(
         vector = embed_query(question)
     except Exception:  # noqa: BLE001 - never let the cache stop a question being answered
         return None
-    return CacheKey(vector, collection, semantic_cache.fingerprint(system, top_k, source))
+    extra = {"ingested_after": ingested_after} if ingested_after else {}
+    return CacheKey(vector, collection, semantic_cache.fingerprint(system, top_k, source, **extra))
 
 
 def _cache_lookup(key: CacheKey | None, question: str, skill: Skill | None) -> Answer | None:
@@ -335,6 +340,7 @@ def answer_question(
     collection: str | None = None,
     top_k: int | None = None,
     skill: Skill | None = None,
+    ingested_after: date | None = None,
 ) -> Answer:
     with tracing.trace(
         "answer_question", 
@@ -343,10 +349,10 @@ def answer_question(
         history_turns=len(history or []),
         skill=skill.name if skill else None,
     ) as request:
-        key = _cache_key(question, history, collection, top_k, skill)
+        key = _cache_key(question, history, collection, top_k, skill, ingested_after)
         result = _cache_lookup(key, question, skill)
         if result is None:
-            prepared = prepare(question, history, collection, top_k,skill)
+            prepared = prepare(question, history, collection, top_k, skill, ingested_after)
             if prepared.refused:
                 result = _refused_answer(prepared)
             else:
@@ -374,6 +380,7 @@ def stream_answer(
     collection: str | None = None,
     top_k: int | None = None,
     skill:Skill | None = None,
+    ingested_after: date | None = None,
 ) -> Iterator[tuple[str, object]]:
     """Like answer_question, but yields as it goes, for a chat UI.
 
@@ -381,14 +388,14 @@ def stream_answer(
     model writes, then ("answer", Answer). A refused question yields no sources and the
     refusal text as one token. Run it to the end inside one thread: spans use a context variable.
     """
-    key = _cache_key(question, history, collection, top_k, skill)
+    key = _cache_key(question, history, collection, top_k, skill, ingested_after)
     cached = _cache_lookup(key, question, skill)
     if cached is not None:
         yield "sources", [] if cached.refused else cached.hits
         yield "token", cached.text
         yield "answer", cached
         return
-    prepared = prepare(question, history, collection, top_k,skill)
+    prepared = prepare(question, history, collection, top_k, skill, ingested_after)
     if prepared.rewrite and prepared.rewrite.changed:
         yield "rewrite", prepared.rewrite.query
     if prepared.refused :
